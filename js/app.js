@@ -2,9 +2,10 @@
 import { VERSION } from './version.js';
 import { h, setChildren, uid, clamp, fmtCm, num, normalizeIsbn, thaliaUrl, amazonUrl, avgColor, blobToDataURL, dataURLToBlob, byOrder } from './util.js';
 import { db } from './db.js';
-import { toast, sheet, confirmDlg } from './ui.js';
+import { toast, toastKeep, sheet, confirmDlg } from './ui.js';
 import { lookupIsbn, fetchCoverBlob, searchBook } from './meta.js';
 import { scanBarcode, scannerSupported } from './scan.js';
+import { readIsbnsFromPhoto } from './ocr.js';
 import { openCropper } from './crop.js';
 import { renderRegal, MODES, footprint, fachUsed, defaultColor } from './shelf.js';
 import { autoSort } from './sort.js';
@@ -477,6 +478,7 @@ function openAddMenu() {
     title: 'Buch hinzufügen',
     body: h('div', { class: 'col' },
       h('button', { class: 'btn big primary', onclick: () => { s.close(); scanFlow(); } }, '📷 ISBN scannen'),
+      h('button', { class: 'btn big', onclick: () => { s.close(); isbnTextFlow('book'); } }, '🔢 ISBN aus Buchtext lesen (Foto)'),
       h('button', { class: 'btn big', onclick: () => { s.close(); isbnInputFlow(); } }, '⌨ ISBN eingeben'),
       h('button', { class: 'btn big', onclick: () => { s.close(); bookSheet(newBook(), true); } }, '✍ Ohne ISBN (von Hand)')),
   });
@@ -951,8 +953,59 @@ function openWishAdd() {
         if (isbn) { w.isbn = isbn; toast('ISBN im Foto erkannt: ' + isbn); } else toast('Keine ISBN im Foto erkannt – bitte Titel eintippen (das Foto bleibt als Merkhilfe).', 4500);
         wishEdit(w, true, !!isbn);
       } }, '📸 Titel/ISBN fotografieren'),
+      h('button', { class: 'btn big', onclick: () => { s.close(); isbnTextFlow('wish'); } }, '🔢 ISBN aus Buchtext lesen (Foto)'),
       h('button', { class: 'btn big', onclick: () => { s.close(); wishEdit(newWish(), true, false); } }, '✍ Titel oder ISBN eintippen')),
   });
+}
+
+// ISBN aus gedrucktem Text (z. B. „Weitere Titel der Reihe“) per Foto lesen
+async function isbnTextFlow(mode) {
+  const f = await pickFile(true);
+  if (!f) return;
+  const st = toastKeep('Texterkennung läuft … (beim ersten Mal wird sie geladen, ca. 10 MB)');
+  let res;
+  try { res = await readIsbnsFromPhoto(f, m => { st.textContent = m; }); } catch (e) { st.remove(); toast('Texterkennung fehlgeschlagen: ' + (e.message || e), 4500); return; }
+  st.remove();
+  if (!res.isbns.length) {
+    const s = sheet({
+      title: 'Keine ISBN gefunden',
+      body: h('div', { class: 'col' },
+        h('p', { class: 'muted small' }, 'Tipp: Nur die Zeile mit der ISBN fotografieren, nah heran, gerade und ohne Schatten. Die Ziffern müssen scharf sein.'),
+        h('details', {}, h('summary', {}, 'Erkannten Text anzeigen'), h('pre', { class: 'ocr-text' }, res.text || '(leer)'))),
+      actions: [{ label: 'Schließen', onclick: c => c(true) }, { label: 'Nochmal', kind: 'primary', onclick: c => { c(); isbnTextFlow(mode); } }],
+    });
+    return;
+  }
+  const picked = new Set(res.isbns);
+  const rows = res.isbns.map(i => {
+    const dupB = S.books.find(b => b.isbn === i), dupW = S.wishes.find(w => normalizeIsbn(w.isbn) === i);
+    return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true, onchange: e => { e.target.checked ? picked.add(i) : picked.delete(i); } }),
+      ' ' + i + (dupB ? ' (schon im Regal: ' + dupB.title + ')' : dupW ? ' (schon auf dem Wunschzettel)' : ''));
+  });
+  const s = sheet({
+    title: res.isbns.length + ' ISBN gefunden',
+    body: h('div', { class: 'col' }, h('p', { class: 'muted small' }, 'Bitte prüfen. Die Texterkennung kann Ziffern verwechseln – falsche ISBNs erkennst du später am Titel.'), ...rows),
+    actions: [
+      { label: 'Abbrechen', onclick: c => c(true) },
+      { label: 'Zum Wunschzettel', kind: mode === 'wish' ? 'primary' : '', onclick: async c => { c(); await addWishIsbns([...picked]); } },
+      { label: 'Als Bücher', kind: mode === 'book' ? 'primary' : '', onclick: async c => {
+        c(); const r = await importBookList(JSON.stringify({ books: [...picked].map(isbn => ({ isbn })) }));
+        toast(`${r.added} Bücher auf den Stapel gelegt, ${r.skipped} schon vorhanden.`, 4500);
+      } },
+    ],
+  });
+}
+
+async function addWishIsbns(list) {
+  let n = 0;
+  for (const isbn of list) {
+    if (S.wishes.some(w => normalizeIsbn(w.isbn) === isbn)) continue;
+    const w = { ...newWish(), isbn };
+    try { const i = await lookupIsbn(isbn); w.title = i.title; w.authors = i.authors; w.coverUrl = i.coverUrl || ''; } catch { /* offline */ }
+    S.wishes.unshift(w); n++;
+  }
+  await saveWishes(); render();
+  toast(`${n} Wünsche hinzugefügt.`, 3500);
 }
 
 function wishEdit(w, isNew, autoLookup) {

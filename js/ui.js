@@ -78,3 +78,11 @@ export function confirmDlg(msg, okLabel = 'OK', danger = false) {
     });
   });
 }
+
+// Dauerhafte Statusmeldung (selbst entfernen: el.remove())
+export function toastKeep(msg) {
+  const t = h('div', { class: 'toast' }, msg);
+  document.body.append(t);
+  requestAnimationFrame(() => t.classList.add('show'));
+  return t;
+}
