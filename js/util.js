@@ -84,6 +84,11 @@ export function amazonUrl(isbn13) {
   return i10 ? 'https://www.amazon.de/dp/' + i10 : 'https://www.amazon.de/s?k=' + encodeURIComponent(isbn13);
 }
 
+export function amazonReviewsUrl(isbn13) {
+  const i10 = isbn13to10(isbn13);
+  return i10 ? 'https://www.amazon.de/product-reviews/' + i10 : 'https://www.amazon.de/s?k=' + encodeURIComponent(isbn13);
+}
+
 // ---------- Farben für erzeugte Buchrücken ----------
 export function hashColor(str) {
   let hsh = 0;

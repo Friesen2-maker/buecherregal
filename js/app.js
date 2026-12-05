@@ -1,6 +1,6 @@
 // Bücherregal – Hauptprogramm: Zustand, Ansichten, Buch-Dialog, Regal-Editor, Sortierung, Backup
 import { VERSION } from './version.js';
-import { h, setChildren, uid, clamp, fmtCm, num, normalizeIsbn, thaliaUrl, amazonUrl, avgColor, blobToDataURL, dataURLToBlob, byOrder } from './util.js';
+import { h, setChildren, uid, clamp, fmtCm, num, normalizeIsbn, thaliaUrl, amazonUrl, amazonReviewsUrl, avgColor, blobToDataURL, dataURLToBlob, byOrder } from './util.js';
 import { db } from './db.js';
 import { toast, toastKeep, sheet, confirmDlg } from './ui.js';
 import { lookupIsbn, fetchCoverBlob, searchBook } from './meta.js';
@@ -24,6 +24,7 @@ const S = {
   selected: null,
   query: '',
   genreFilter: '',
+  statusFilter: '',
   listSort: 'title',
 };
 
@@ -70,6 +71,13 @@ function shelfFromLink(url) {
   return { preset: { ...preset, name: preset.name + ' (Link)' }, note };
 }
 
+const todayIso = () => new Date().toISOString().slice(0, 10);
+const stars = n => n ? '★'.repeat(n) + '☆'.repeat(5 - n) : '';
+function starRow(val, onPick) {
+  return h('div', { class: 'stars', role: 'radiogroup', 'aria-label': 'Bewertung' },
+    [1, 2, 3, 4, 5].map(i => h('button', { type: 'button', class: 'star' + (i <= val ? ' on' : ''), 'aria-label': i + ' Sterne', onclick: () => onPick(i === val ? 0 : i) }, i <= val ? '★' : '☆')),
+    val ? h('span', { class: 'muted small' }, ['', 'schwach', 'geht so', 'gut', 'sehr gut', 'Lieblingsbuch'][val]) : null);
+}
 // CLYDS-Emblem (C aus drei offenen Bögen) für die Kopfzeile
 const LOGO_SVG = (() => {
   const arc = (r, a) => { const x = (r * Math.cos(a * Math.PI / 180)).toFixed(1), y = (r * Math.sin(a * Math.PI / 180)).toFixed(1); return `<path d="M${x} ${-y}A${r} ${r} 0 1 0 ${x} ${y}"/>`; };
@@ -94,7 +102,7 @@ function newBook() {
   return {
     id: uid(), isbn: '', title: '', authors: '', series: '', seriesNo: 0, genre: '', pages: 0,
     format: 'kb', heightCm: 20.5, widthCm: 13.5, thicknessCm: 2.5, thicknessFromPhoto: false,
-    display: null, coverUrl: '', previewLink: '', color: null, notes: '', read: false,
+    display: null, coverUrl: '', previewLink: '', color: null, notes: '', read: false, rating: 0, review: '', readDate: '', lent: null,
     shelfId: null, fach: null, order: 0, added: Date.now(),
   };
 }
@@ -272,9 +280,9 @@ function viewRegal() {
       h('span', {}, h('b', {}, read), ' gelesen')));
   }
   const days = (Date.now() - (S.settings.lastBackup || 0)) / 864e5;
-  if (S.books.length >= 5 && (!S.settings.lastBackup || days > 30)) {
-    const msg = S.settings.lastBackup ? 'Dein letztes Backup ist älter als 30 Tage.' : 'Noch kein Backup erstellt – alle Daten liegen nur auf diesem Gerät.';
-    root.append(h('div', { class: 'banner' }, h('span', {}, msg), h('button', { class: 'btn small', onclick: exportBackup }, 'Jetzt sichern')));
+  if (S.books.length >= 5 && (!S.settings.lastBackup || days > 14)) {
+    const msg = S.settings.lastBackup ? 'Dein letztes Backup ist älter als 14 Tage.' : 'Noch kein Backup erstellt – alle Daten liegen nur auf diesem Gerät.';
+    root.append(h('div', { class: 'banner' }, h('span', {}, msg), h('button', { class: 'btn small', onclick: () => exportBackup(true) }, 'Jetzt sichern & teilen')));
   }
 
   root.append(h('div', { class: 'chips' },
@@ -484,7 +492,9 @@ function viewBooks() {
     genres.map(g => h('option', { value: g, selected: S.genreFilter === g }, g)),
     h('option', { value: '__stack', selected: S.genreFilter === '__stack' }, 'Nur Stapel'));
   const ssel = h('select', { class: 'in', onchange: e => { S.listSort = e.target.value; refresh(); } },
-    [['title', 'Titel A–Z'], ['author', 'Autor:in A–Z'], ['added', 'Zuletzt hinzugefügt']].map(([v, l]) => h('option', { value: v, selected: S.listSort === v }, l)));
+    [['title', 'Titel A–Z'], ['author', 'Autor:in A–Z'], ['added', 'Zuletzt hinzugefügt'], ['rating', 'Beste Bewertung']].map(([v, l]) => h('option', { value: v, selected: S.listSort === v }, l)));
+  const stsel = h('select', { class: 'in', onchange: e => { S.statusFilter = e.target.value; refresh(); } },
+    [['', 'Alle'], ['unread', 'Ungelesen'], ['read', 'Gelesen'], ['rated', 'Bewertet'], ['lent', 'Verliehen']].map(([v, l]) => h('option', { value: v, selected: S.statusFilter === v }, l)));
   const count = h('div', { class: 'muted small' });
   const list = h('div', { class: 'blist' });
   function refresh() {
@@ -492,10 +502,14 @@ function viewBooks() {
     let arr = S.books.filter(b => {
       if (S.genreFilter === '__stack') { if (b.shelfId && shelfById(b.shelfId)) return false; }
       else if (S.genreFilter && b.genre !== S.genreFilter) return false;
+      if (S.statusFilter === 'unread' && b.read) return false;
+      if (S.statusFilter === 'read' && !b.read) return false;
+      if (S.statusFilter === 'rated' && !b.rating) return false;
+      if (S.statusFilter === 'lent' && !b.lent?.to) return false;
       if (!ql) return true;
       return [b.title, b.authors, b.series, b.isbn, b.genre].some(x => (x || '').toLowerCase().includes(ql));
     });
-    arr.sort((a, b) => S.listSort === 'added' ? b.added - a.added : S.listSort === 'author' ? cmpDe(a.authors, b.authors) || cmpDe(a.title, b.title) : cmpDe(a.title, b.title));
+    arr.sort((a, b) => S.listSort === 'rating' ? (b.rating || 0) - (a.rating || 0) || cmpDe(a.title, b.title) : S.listSort === 'added' ? b.added - a.added : S.listSort === 'author' ? cmpDe(a.authors, b.authors) || cmpDe(a.title, b.title) : cmpDe(a.title, b.title));
     count.textContent = `${arr.length} von ${S.books.length} Büchern`;
     list.replaceChildren(...arr.map(b => {
       const url = photoUrl(b.id, 'cover') || coverFallback(b);
@@ -504,11 +518,13 @@ function viewBooks() {
         h('div', { class: 'brow-t' },
           h('div', { class: 'brow-title' }, b.title || '(ohne Titel)'),
           h('div', { class: 'muted small' }, [b.authors, b.series ? `${b.series}${b.seriesNo ? ' #' + b.seriesNo : ''}` : '', b.genre].filter(Boolean).join(' · ')),
+          (b.rating || b.read) ? h('div', { class: 'small' }, h('span', { class: 'stars-s' }, stars(b.rating)), b.read ? ' ✓ gelesen' : '', b.review ? ' · 📝' : '') : null,
+          b.lent?.to ? h('div', { class: 'small lent-t' }, `📤 verliehen an ${b.lent.to}${b.lent.since ? ' seit ' + new Date(b.lent.since).toLocaleDateString('de-DE') : ''}`) : null,
           h('div', { class: 'muted small' }, '📍 ' + locationLabel(b))));
     }));
     if (!arr.length) list.append(h('div', { class: 'hint' }, S.books.length ? 'Keine Treffer.' : 'Noch keine Bücher.'));
   }
-  root.append(q, h('div', { class: 'row' }, gsel, ssel), count, list);
+  root.append(q, h('div', { class: 'row' }, gsel, stsel, ssel), count, list);
   refresh();
   root.append(h('button', { class: 'fab', 'aria-label': 'Buch hinzufügen', onclick: openAddMenu }, '+'));
   return root;
@@ -704,7 +720,15 @@ function bookSheet(draft, isNew, opts = {}) {
           .map(([v, l]) => h('option', { value: v, selected: (draft.display || '') === v }, l)))),
       h('h3', {}, 'Leseprobe'),
       readLinks(),
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!draft.read, onchange: e => { draft.read = e.target.checked; } }), ' ✓ Gelesen'),
+      h('h3', {}, 'Meine Rezension'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!draft.read, onchange: e => { draft.read = e.target.checked; if (draft.read && !draft.readDate) draft.readDate = todayIso(); build(); } }), ' ✓ Gelesen'),
+      draft.read ? field('Gelesen am', h('input', { class: 'in', type: 'date', value: draft.readDate || '', onchange: e => { draft.readDate = e.target.value; } })) : null,
+      field('Bewertung', starRow(draft.rating || 0, v => { draft.rating = v; build(); })),
+      field('Rezension', h('textarea', { class: 'in', rows: 6, placeholder: 'Was hat dir gefallen, was nicht? Lieblingsfiguren, Zitate, Fazit …', oninput: e => { draft.review = e.target.value; } }, draft.review || '')),
+      h('h3', {}, 'Verliehen'),
+      h('div', { class: 'row' },
+        field('Verliehen an', h('input', { class: 'in', value: draft.lent?.to || '', placeholder: 'leer = nicht verliehen', oninput: e => { const v = e.target.value.trim(); draft.lent = v ? { to: v, since: draft.lent?.since || todayIso() } : null; } })),
+        field('Seit', h('input', { class: 'in', type: 'date', value: draft.lent?.since || '', onchange: e => { if (draft.lent) draft.lent.since = e.target.value; } }))),
       field('Notizen', h('textarea', { class: 'in', rows: 2, oninput: e => { draft.notes = e.target.value; } }, draft.notes || '')),
       h('div', { class: 'muted small' }, '📍 ' + (isNew ? 'wird auf den Stapel gelegt' : locationLabel(draft))));
     if (s?.body) s.body.scrollTop = scrollTop;
@@ -967,7 +991,7 @@ async function importBookList(text) {
     const b = newBook();
     Object.assign(b, {
       isbn: normalizeIsbn(r.isbn) || '', title: r.title || '', authors: r.authors || '', series: r.series || '',
-      seriesNo: +r.seriesNo || 0, genre: r.genre || '', pages: +r.pages || 0, read: !!r.read, notes: r.notes || '',
+      seriesNo: +r.seriesNo || 0, genre: r.genre || '', pages: +r.pages || 0, read: !!r.read, rating: 0, review: '', readDate: '', lent: null, notes: r.notes || '',
     });
     if (r.display) b.display = r.display;
     toast(`Importiere ${i + 1} / ${rows.length} …`, 1200);
@@ -1002,8 +1026,13 @@ const wishLinks = w => {
   return {
     thalia: isbn ? thaliaUrl(isbn) : 'https://www.thalia.de/suche?sq=' + q,
     amazon: isbn ? amazonUrl(isbn) : 'https://www.amazon.de/s?k=' + q,
+    amazonRev: isbn ? amazonReviewsUrl(isbn) : 'https://www.amazon.de/s?k=' + q,
+    goodreads: 'https://www.goodreads.com/search?q=' + (isbn ? isbn : q),
   };
 };
+
+const revLinks = (l, small) => [['⭐ Amazon', l.amazonRev], ['⭐ Thalia', l.thalia], ['⭐ Goodreads', l.goodreads]].map(([t, u]) =>
+  h('a', { class: 'btn' + (small ? ' small' : ''), href: u, target: '_blank', rel: 'noopener', onclick: small ? (e => e.stopPropagation()) : null }, t));
 
 async function shrinkImage(file, max = 900) {
   const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => createImageBitmap(file));
@@ -1134,6 +1163,9 @@ function wishEdit(w, isNew, autoLookup) {
       h('div', { class: 'row wrap' },
         h('a', { class: 'btn', href: links.thalia, target: '_blank', rel: 'noopener' }, 'Bei Thalia suchen'),
         h('a', { class: 'btn', href: links.amazon, target: '_blank', rel: 'noopener' }, 'Bei Amazon suchen')),
+      h('h3', {}, '⭐ Rezensionen lesen'),
+      h('div', { class: 'row wrap' }, revLinks(links, false)),
+      h('div', { class: 'muted small' }, 'Öffnet die Bewertungen beim Händler. Bei Thalia stehen sie auf der Produktseite des Buches. Mit ISBN landest du direkt beim Buch, sonst in der Suche.'),
       isNew ? null : h('div', { class: 'row wrap' },
         h('button', { class: 'btn', onclick: async () => { await buyWish(d); sh.close(); } }, '✓ Gekauft – ins Regal (Stapel)'),
         h('button', { class: 'btn danger', onclick: async () => {
@@ -1189,7 +1221,8 @@ function viewWish() {
             S.wishes = S.wishes.filter(x => x.id !== w.id); await removePhoto(w.id, 'wish'); await saveWishes(); render();
           } }, '🗑'),
           h('a', { class: 'btn small', href: links.thalia, target: '_blank', rel: 'noopener', onclick: e => e.stopPropagation() }, 'Thalia'),
-          h('a', { class: 'btn small', href: links.amazon, target: '_blank', rel: 'noopener', onclick: e => e.stopPropagation() }, 'Amazon')))));
+          h('a', { class: 'btn small', href: links.amazon, target: '_blank', rel: 'noopener', onclick: e => e.stopPropagation() }, 'Amazon')),
+        h('div', { class: 'row wrap' }, revLinks(links, true)))));
   });
   root.append(h('button', { class: 'fab', 'aria-label': 'Wunsch hinzufügen', onclick: openWishAdd }, '+'));
   return root;
@@ -1209,17 +1242,24 @@ async function buildBackupBlob() {
   return new Blob(parts, { type: 'application/json' });
 }
 
-async function exportBackup() {
+async function exportBackup(share = false) {
   toast('Backup wird erstellt …');
   const blob = await buildBackupBlob();
   const d = new Date().toISOString().slice(0, 10);
-  const a = h('a', { href: URL.createObjectURL(blob), download: `buecherregal-backup-${d}.json` });
-  document.body.append(a);
-  a.click();
-  a.remove();
+  const file = new File([blob], `buecherregal-backup-${d}.json`, { type: 'application/json' });
+  let shared = false;
+  if (share && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'CLYDS Bücherregal Backup' }); shared = true; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  if (!shared) {
+    const a = h('a', { href: URL.createObjectURL(blob), download: file.name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+  }
   S.settings.lastBackup = Date.now();
   await saveSettings();
-  toast('Backup gespeichert (Ordner „Downloads“).');
+  toast(shared ? 'Backup geteilt.' : 'Backup gespeichert (Ordner „Downloads“).');
   if (S.settings.view === 'more') render();
 }
 
@@ -1243,6 +1283,64 @@ async function importBackupText(text) {
   if (!shelfById(S.settings.shelfId) && S.settings.shelfId !== 'all') S.settings.shelfId = S.shelves[0]?.id;
   await saveSettings();
   render();
+}
+
+// Jahresstatistik: gelesen pro Jahr, Seiten, Durchschnitt, Lieblinge
+function statsCard() {
+  const read = S.books.filter(b => b.read);
+  const card = h('div', { class: 'card' }, h('h3', {}, '📊 Lesestatistik'));
+  if (!read.length) { card.append(h('div', { class: 'muted small' }, 'Sobald Bücher als „Gelesen“ markiert sind, erscheint hier deine Statistik.')); return card; }
+  const byYear = new Map();
+  for (const b of read) {
+    const y = b.readDate ? b.readDate.slice(0, 4) : 'ohne Datum';
+    const e = byYear.get(y) || { n: 0, pages: 0 };
+    e.n++; e.pages += b.pages || 0; byYear.set(y, e);
+  }
+  const years = [...byYear.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  const max = Math.max(...years.map(([, e]) => e.n));
+  const rated = read.filter(b => b.rating);
+  const avg = rated.length ? rated.reduce((s, b) => s + b.rating, 0) / rated.length : 0;
+  const gc = new Map(); read.forEach(b => { const g = b.genre || 'Sonstiges'; gc.set(g, (gc.get(g) || 0) + 1); });
+  const topG = [...gc.entries()].sort((a, b) => b[1] - a[1])[0];
+  const best = [...rated].sort((a, b) => b.rating - a.rating).slice(0, 3);
+  card.append(
+    h('div', { class: 'muted small' }, `${read.length} von ${S.books.length} Büchern gelesen (${Math.round(read.length / S.books.length * 100)} %), ${read.reduce((s, b) => s + (b.pages || 0), 0).toLocaleString('de-DE')} Seiten`),
+    ...years.map(([y, e]) => h('div', { class: 'ybar' },
+      h('span', { class: 'y' }, y),
+      h('span', { class: 'bar' }, h('i', { style: { width: Math.max(6, e.n / max * 100) + '%' } })),
+      h('span', { class: 'small' }, `${e.n} · ${e.pages.toLocaleString('de-DE')} S.`))),
+    rated.length ? h('div', { class: 'small' }, `Ø Bewertung: ${avg.toFixed(1).replace('.', ',')} ★ (${rated.length} bewertet)`) : null,
+    topG ? h('div', { class: 'small' }, `Meistgelesenes Genre: ${topG[0]} (${topG[1]})`) : null,
+    best.length ? h('div', { class: 'small' }, 'Beste: ' + best.map(b => `${b.title} ${stars(b.rating)}`).join(' · ')) : null);
+  return card;
+}
+
+// Serien: vorhandene Bände, fehlende (Lücken bis zum höchsten Band) -> Wunschzettel
+function seriesCard() {
+  const card = h('div', { class: 'card' }, h('h3', {}, '📚 Serien'));
+  const map = new Map();
+  S.books.filter(b => b.series && b.seriesNo > 0).forEach(b => {
+    const k = b.series.trim().toLowerCase();
+    const e = map.get(k) || { name: b.series.trim(), nums: new Set(), authors: b.authors };
+    e.nums.add(b.seriesNo); map.set(k, e);
+  });
+  const rows = [...map.values()].sort((a, b) => cmpDe(a.name, b.name));
+  if (!rows.length) { card.append(h('div', { class: 'muted small' }, 'Bücher mit Reihe und Band-Nummer erscheinen hier – mit den fehlenden Bänden.')); return card; }
+  for (const e of rows) {
+    const nums = [...e.nums].sort((a, b) => a - b), top = nums.at(-1);
+    const missing = []; for (let i = 1; i <= top; i++) if (!e.nums.has(i)) missing.push(i);
+    card.append(h('div', { class: 'serie' },
+      h('div', {}, h('b', {}, e.name), h('span', { class: 'muted small' }, ` · Band ${nums.join(', ')}`)),
+      missing.length
+        ? h('div', { class: 'row wrap' }, h('span', { class: 'small lent-t' }, 'Fehlt: ' + missing.join(', ')),
+          missing.map(n => h('button', { class: 'btn small', onclick: async ev => {
+            const t = `${e.name} – Band ${n}`;
+            if (S.wishes.some(w => w.title === t)) { toast('Steht schon auf dem Wunschzettel.'); return; }
+            S.wishes.unshift({ ...newWish(), title: t, authors: e.authors || '' }); await saveWishes(); toast(`„${t}“ → Wunschzettel`); ev.target.disabled = true;
+          } }, '+ ' + n)))
+        : h('div', { class: 'small muted' }, 'Keine Lücken bis Band ' + top + '. Weitere Bände kennt die App nicht.')));
+  }
+  return card;
 }
 
 function viewMore() {
@@ -1274,6 +1372,7 @@ function viewMore() {
     imp2.value = '';
   });
   root.append(
+    statsCard(), seriesCard(),
     h('div', { class: 'card' },
       h('h3', {}, 'Bücherliste importieren'),
       h('p', { class: 'muted small' }, 'Fügt Bücher aus einer Listen-Datei (.json) hinzu, ohne vorhandene Daten zu ersetzen. Fehlende ISBNs, Seitenzahlen und Cover werden online gesucht (Internet nötig). Die Bücher landen auf dem Stapel.'),
@@ -1283,7 +1382,8 @@ function viewMore() {
       h('p', { class: 'muted small' }, 'Alle Daten liegen nur auf diesem Handy. Mach regelmäßig ein Backup und speichere die Datei zusätzlich z. B. in der Cloud oder sende sie dir selbst.'),
       h('div', { class: 'muted small' }, 'Letztes Backup: ' + last),
       h('div', { class: 'row wrap' },
-        h('button', { class: 'btn primary', onclick: exportBackup }, '⬇ Backup erstellen'),
+        h('button', { class: 'btn primary', onclick: () => exportBackup(false) }, '⬇ Backup erstellen'),
+        h('button', { class: 'btn', onclick: () => exportBackup(true) }, '📤 Backup teilen'),
         h('button', { class: 'btn', onclick: () => imp.click() }, '⬆ Backup einspielen'), imp),
       storage,
       h('button', { class: 'btn small', onclick: async () => { const ok = await navigator.storage?.persist?.(); toast(ok ? 'Dauerhafte Speicherung aktiv.' : 'Vom Browser nicht bestätigt.'); render(); } }, 'Dauerhafte Speicherung anfragen')),
@@ -1294,6 +1394,11 @@ function viewMore() {
         h('li', {}, 'Buch flach hinlegen, von direkt oben fotografieren, kein Blitz, weiches Licht ohne Spiegelungen.'),
         h('li', {}, 'Erst die Seite wählen (Rücken, Farbschnitt, Cover, Rückseite), dann fotografieren. Die App erkennt das Buch automatisch – Ecken kurz prüfen.'),
         h('li', {}, 'Aus dem Rückenfoto berechnet die App die Buchdicke, aus dem Cover die Breite – so stimmen die Fachbreiten.'))),
+    h('div', { class: 'card about' },
+      h('div', { class: 'about-logo', innerHTML: LOGO_SVG }),
+      h('div', { class: 'about-t' }, 'CLYDS Bücherregal'),
+      h('div', { class: 'muted' }, 'Gemacht mit ♥ von Daniel Wiese'),
+      h('div', { class: 'muted small' }, '© 2026 Daniel Wiese · CLYDS')),
     h('div', { class: 'card' },
       h('h3', {}, 'Über'),
       h('div', { class: 'row wrap' },

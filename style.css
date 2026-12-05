@@ -222,3 +222,20 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
 .topbar h1 { display: flex; align-items: center; gap: 6px; }
 .brand-c { width: 34px; height: 34px; flex: none; margin: -4px 0; }
 .brand-t { background: linear-gradient(90deg, #ff1f8f, #a43bf0); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+.about { text-align: center; padding: 18px 12px; }
+.about-logo svg { width: 64px; height: 64px; }
+.about-t { font-size: 20px; font-weight: 700; margin: 4px 0; background: linear-gradient(90deg, #ff1f8f, #a43bf0); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+.stars { display: flex; align-items: center; gap: 2px; }
+.star { background: none; border: 0; font-size: 30px; line-height: 1; padding: 2px 4px; color: #ffb84d; cursor: pointer; }
+.star:not(.on) { color: #ffffff66; }
+.stars-s { color: #ffb84d; letter-spacing: 1px; }
+.lent-t { color: #ffb84d; }
+.book.lent { outline: 2px dashed #ffb84d; outline-offset: -2px; opacity: .6; }
+.ybar { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.ybar .y { width: 74px; font-size: 13px; }
+.ybar .bar { flex: 1; height: 10px; background: #ffffff14; border-radius: 5px; overflow: hidden; }
+.ybar .bar i { display: block; height: 100%; background: linear-gradient(90deg, #ff1f8f, #7a2cf0); }
+.serie { padding: 8px 0; border-top: 1px solid #ffffff14; }
+.serie:first-of-type { border-top: 0; }

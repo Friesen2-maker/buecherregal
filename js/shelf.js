@@ -41,6 +41,7 @@ export function bookEl(b, ctx) {
   const bh = b.heightCm * ppc;
   const cls = ['book', m];
   if (ctx.selectedId === b.id) cls.push('sel');
+  if (b.lent?.to) cls.push('lent');
   const el = h('div', { class: cls.join(' '), style: { width: bw + 'px', height: bh + 'px' }, dataset: { id: b.id }, title: b.title });
   let url = null;
   let fit = 'fill';
