@@ -143,3 +143,11 @@ export async function dataURLToBlob(url) {
 }
 
 export function byOrder(a, b) { return (a.order ?? 0) - (b.order ?? 0); }
+
+// DOM-Methoden ignorieren null/undefined/false (sonst erscheint der Text „null“ in der Oberfläche)
+for (const m of ['append', 'prepend', 'replaceChildren']) {
+  for (const P of [Element.prototype, DocumentFragment.prototype]) {
+    const orig = P[m];
+    P[m] = function (...a) { return orig.apply(this, a.filter(x => x != null && x !== false)); };
+  }
+}

@@ -355,7 +355,9 @@ function viewRegal() {
 
   root.append(h('div', { class: 'chips' },
     S.shelves.map(sh => chip(sh.name, S.settings.shelfId === sh.id, () => { S.settings.shelfId = sh.id; saveSettings(); render(); })),
-    chip('Alle', S.settings.shelfId === 'all', () => { S.settings.shelfId = 'all'; saveSettings(); render(); })));
+    chip('Alle', S.settings.shelfId === 'all', () => { S.settings.shelfId = 'all'; saveSettings(); render(); }),
+    ...[['audio', '🎧 Hörbücher', S.books.filter(b => b.audio).length], ['ebook', '📱 E-Books', S.books.filter(b => b.ebook).length]].map(([f, l, n]) =>
+      chip(`${l} (${n})`, false, () => { S.statusFilter = f; S.genreFilter = ''; S.listSort = 'title'; S.settings.view = 'books'; saveSettings(); render(); }))));
 
   if (S.fitMode) root.append(h('div', { class: 'hint' }, 'Tippe ein Buch an und gleiche Höhe und Dicke mit den Pfeilen an dein echtes Regal an – Pfeil gedrückt halten geht schneller. Das Regal zeigt die Änderung sofort. Tipp: Vergleiche ein Buch mit seinem Nachbarn, so wie im echten Regal.'));
   if (S.sortMode && S.books.length) root.append(h('div', { class: 'hint' }, 'Buch mit dem Finger ziehen und ablegen (auch zwischen Bücher oder auf den Stapel) – oder antippen und dann das Ziel antippen.'));
@@ -565,7 +567,7 @@ function viewBooks() {
   const ssel = h('select', { class: 'in', onchange: e => { S.listSort = e.target.value; refresh(); } },
     [['title', 'Titel A–Z'], ['author', 'Autor:in A–Z'], ['added', 'Zuletzt hinzugefügt'], ['rating', 'Beste Bewertung']].map(([v, l]) => h('option', { value: v, selected: S.listSort === v }, l)));
   const stsel = h('select', { class: 'in', onchange: e => { S.statusFilter = e.target.value; refresh(); } },
-    [['', 'Alle'], ['unread', 'Ungelesen'], ['read', 'Gelesen'], ['rated', 'Bewertet'], ['lent', 'Verliehen'], ['ebook', '📱 E-Book'], ['audio', '🎧 Hörbuch'], ['digital', 'Nur digital']].map(([v, l]) => h('option', { value: v, selected: S.statusFilter === v }, l)));
+    [['', 'Alle'], ['print', '📕 Bücher (gedruckt)'], ['unread', 'Ungelesen'], ['read', 'Gelesen'], ['rated', 'Bewertet'], ['lent', 'Verliehen'], ['ebook', '📱 E-Book'], ['audio', '🎧 Hörbuch'], ['digital', 'Nur digital']].map(([v, l]) => h('option', { value: v, selected: S.statusFilter === v }, l)));
   const count = h('div', { class: 'muted small' });
   const pickBar = h('div', { class: 'row wrap' });
   const list = h('div', { class: 'blist' });
@@ -581,6 +583,7 @@ function viewBooks() {
       if (S.statusFilter === 'ebook' && !b.ebook) return false;
       if (S.statusFilter === 'audio' && !b.audio) return false;
       if (S.statusFilter === 'digital' && !isDigital(b)) return false;
+      if (S.statusFilter === 'print' && (isDigital(b) || isAway(b))) return false;
       if (!ql) return true;
       return [b.title, b.authors, b.series, b.isbn, b.genre, b.publisher].some(x => (x || '').toLowerCase().includes(ql));
     });

@@ -100,3 +100,10 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 
 ## v1.18.1
 - Mehrfachauswahl (Bücher → ☑ Auswählen → „👤 In Profil geben“) verschiebt viele Bücher auf einmal in ein anderes Profil. Mit Suche/Filter und „Alle gezeigten“ lassen sich z. B. alle Bücher einer Autorin auf einmal wählen.
+
+## v1.18.2
+- Fehler behoben: Im Bücher-Tab (und in der Lesestatistik) erschien der Text „null“ neben den Knöpfen.
+
+## v1.18.3
+- Bücher-Filter: neuer Eintrag „📕 Bücher (gedruckt)“ (ohne nur-digitale und ohne dauerhaft verliehene/aufbewahrte).
+- Regal-Tab: neben den Regalen die Schnellfilter „🎧 Hörbücher (n)“ und „📱 E-Books (n)“; sie öffnen die Bücherliste mit dem passenden Filter.
