@@ -70,6 +70,12 @@ function shelfFromLink(url) {
   return { preset: { ...preset, name: preset.name + ' (Link)' }, note };
 }
 
+// CLYDS-Emblem (C aus drei offenen Bögen) für die Kopfzeile
+const LOGO_SVG = (() => {
+  const arc = (r, a) => { const x = (r * Math.cos(a * Math.PI / 180)).toFixed(1), y = (r * Math.sin(a * Math.PI / 180)).toFixed(1); return `<path d="M${x} ${-y}A${r} ${r} 0 1 0 ${x} ${y}"/>`; };
+  return '<svg class="brand-c" viewBox="-34 -34 68 68" aria-label="CLYDS" role="img"><defs><linearGradient id="bcg" gradientUnits="userSpaceOnUse" x1="-34" y1="0" x2="34" y2="0"><stop offset="0" stop-color="#ff1f8f"/><stop offset="1" stop-color="#7a2cf0"/></linearGradient></defs>'
+    + '<g fill="none" stroke="url(#bcg)" stroke-width="7" stroke-linecap="round">' + arc(28, 50) + arc(19, 42) + arc(10, 30) + '</g></svg>';
+})();
 const PRESETS = [
   { name: 'Wandregal weiß, 4 Fächer (geschätzt)', theme: 'white', cols: 1, faecher: Array.from({ length: 4 }, () => ({ w: 38, h: 24 })), note: 'Maße aus deinem Foto geschätzt – bitte nachmessen.' },
   { name: 'Wandregal grau Betonoptik, 4 Fächer (geschätzt)', theme: 'grey', cols: 1, faecher: Array.from({ length: 4 }, () => ({ w: 38, h: 24 })), note: 'Maße aus deinem Foto geschätzt – bitte nachmessen.' },
@@ -218,7 +224,8 @@ function render() {
   main.replaceChildren();
   const v = S.settings.view;
   $('#ver').textContent = 'v' + VERSION;
-  $('#title').textContent = { regal: 'CLYDS Bücherregal', books: 'Bücher', regale: 'Regale', wish: 'Wunschzettel', more: 'Mehr' }[v];
+  if (v === 'regal') $('#title').innerHTML = LOGO_SVG + '<span class="brand-t">LYDS Bücherregal</span>';
+  else $('#title').textContent = { books: 'Bücher', regale: 'Regale', wish: 'Wunschzettel', more: 'Mehr' }[v];
   main.append(v === 'regal' ? viewRegal() : v === 'books' ? viewBooks() : v === 'regale' ? viewShelves() : v === 'wish' ? viewWish() : viewMore());
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   main.scrollTop = prevScroll;

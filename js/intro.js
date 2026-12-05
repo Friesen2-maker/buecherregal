@@ -90,15 +90,18 @@ export function paintFrame(c, t, version = '') {
   drawShelf(c, cx, cy, seg(t, 0.50, 0.90), seg(t, 0.32, 0.52));
   // C (Emblem) wandert in die Mitte und blendet in das Regal über
   drawArcs(c, ax, cy, k, 1 - seg(t, 0.40, 0.56));
-  // Titel
+  // Titel: großes C-Emblem + „LYDS Bücherregal“ wie im Logo
   const ta = seg(t, 0.86, 1);
   if (ta > 0) {
     c.save();
     c.globalAlpha = ta;
-    c.font = `bold 30px ${FONT}`;
-    const txt = 'CLYDS Bücherregal', tw = c.measureText(txt).width;
-    c.fillStyle = grad(c, cx - tw / 2, cx + tw / 2);
-    c.fillText(txt, cx - tw / 2, 296 - (1 - ta) * 6);
+    c.font = `bold 28px ${FONT}`;
+    const txt = 'LYDS Bücherregal', tw = c.measureText(txt).width;
+    const k2 = 0.5, ew = 58 * k2 + 14, total = ew + 10 + tw, xs = cx - total / 2;
+    const ay = 292 - (1 - ta) * 6;
+    drawArcs(c, xs + 32 * k2 + 4, ay, k2, 1);
+    c.fillStyle = grad(c, xs, xs + total);
+    c.fillText(txt, xs + ew + 10, ay + 10);
     c.restore();
   }
   if (version) { c.font = `12px ${FONT}`; c.fillStyle = MUTED; c.fillText(version, W - 16 - c.measureText(version).width, H - 14); }

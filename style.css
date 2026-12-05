@@ -218,3 +218,7 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
 .stair .regal-row { background: none !important; gap: 0; }
 .stair .fach:not(.void) { padding: 6px; box-shadow: 0 8px 16px #0000005c; }
 .fach.void { visibility: hidden; pointer-events: none; }
+
+.topbar h1 { display: flex; align-items: center; gap: 6px; }
+.brand-c { width: 34px; height: 34px; flex: none; margin: -4px 0; }
+.brand-t { background: linear-gradient(90deg, #ff1f8f, #a43bf0); -webkit-background-clip: text; background-clip: text; color: transparent; }
