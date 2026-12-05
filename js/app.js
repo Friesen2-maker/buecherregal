@@ -104,7 +104,7 @@ function newBook() {
   return {
     id: uid(), isbn: '', title: '', authors: '', series: '', seriesNo: 0, genre: '', pages: 0,
     format: 'kb', heightCm: 20.5, widthCm: 13.5, thicknessCm: 2.5, thicknessFromPhoto: false,
-    display: null, coverUrl: '', previewLink: '', color: null, notes: '', read: false, rating: 0, review: '', readDate: '', lent: null, print: true, ebook: false, audio: false, reader: '', blurb: '',
+    display: null, coverUrl: '', previewLink: '', color: null, notes: '', read: false, rating: 0, review: '', readDate: '', lent: null, print: true, ebook: false, audio: false, reader: '', blurb: '', measured: false,
     shelfId: null, fach: null, order: 0, added: Date.now(),
   };
 }
@@ -221,7 +221,7 @@ async function applyPlacements(upd) {
 const $ = s => document.querySelector(s);
 function ctx(extra = {}) {
   return {
-    ppc: S.settings.ppc, mode: S.settings.mode, capMode: 'spine',
+    ppc: S.settings.ppc, mode: S.settings.mode, capMode: 'spine', showDims: !!S.settings.showDims,
     selectedId: S.selected, sortMode: S.sortMode,
     photo: (b, side) => photoUrl(b.id, side),
     coverFallback, color: defaultColor, ...extra,
@@ -273,6 +273,7 @@ function viewRegal() {
     seg,
     h('button', { class: 'btn' + (S.sortMode ? ' primary' : ''), onclick: () => { S.sortMode = !S.sortMode; S.selected = null; render(); } }, S.sortMode ? '✔ Fertig' : '↕ Sortieren'),
     h('button', { class: 'btn', onclick: openAutoSort }, '⚡ Auto'),
+    h('button', { class: 'btn' + (S.settings.showDims ? ' primary' : ''), title: 'Maße anzeigen', onclick: () => { S.settings.showDims = !S.settings.showDims; saveSettings(); render(); } }, '📏 Maße'),
     h('label', { class: 'zoom' }, '🔍', zoom)));
 
   {
@@ -526,6 +527,7 @@ function viewBooks() {
       h('button', { class: 'btn small' + (S.selectMode ? ' primary' : ''), onclick: () => { S.selectMode = !S.selectMode; S.multi.clear(); refresh(); } }, S.selectMode ? '✔ Auswahl beenden' : '☑ Auswählen'),
       h('button', { class: 'btn small', onclick: randomBook }, '🎲 Zufallsbuch'),
       h('button', { class: 'btn small', onclick: openAuthors }, '👤 Autor:innen'),
+      h('button', { class: 'btn small', onclick: measureWizard }, '📏 Maße erfassen'),
       S.selectMode ? h('button', { class: 'btn small', onclick: () => { arr.forEach(b => S.multi.add(b.id)); refresh(); } }, 'Alle gezeigten') : null,
       S.selectMode && S.multi.size ? h('button', { class: 'btn small primary', onclick: () => moveMulti() }, `Verschieben (${S.multi.size}) …`) : null);
     list.replaceChildren(...arr.map(b => {
@@ -583,6 +585,40 @@ function authorSheet(name) {
     } }, `🔎 Weitere Bücher von ${name} suchen`),
     res);
   const s = sheet({ title: name, body });
+}
+
+// Maße-Assistent: Höhe, Breite und Dicke je Buch schnell erfassen (Format-Tasten + Eingabe)
+function measureWizard() {
+  const todo = physBooks().filter(b => !b.measured).sort((a, b) => cmpDe(a.title, b.title));
+  if (!todo.length) { toast('Alle Bücher haben erfasste Maße. 🎉'); return; }
+  let i = 0;
+  const body = h('div', { class: 'col' });
+  const num1 = (lbl, get, set, step = 0.5) => h('label', { class: 'field' }, h('span', { class: 'lbl' }, lbl),
+    h('input', { class: 'in', type: 'number', inputmode: 'decimal', step, min: 0, value: get(), onchange: e => { set(Math.max(0, round1(num(e.target.value, get())))); } }));
+  const show = () => {
+    const b = todo[i];
+    const url = photoUrl(b.id, 'spine') || photoUrl(b.id, 'cover') || coverFallback(b);
+    setChildren(body,
+      h('div', { class: 'muted small' }, `${i + 1} von ${todo.length} · noch ohne erfasste Maße`),
+      h('div', { class: 'rand' },
+        h('div', { class: 'thumb big', style: { background: defaultColor(b) } }, url ? h('img', { src: url, alt: '' }) : null),
+        h('div', { class: 'rand-t' }, h('b', {}, b.title), h('div', { class: 'muted small' }, b.authors || ''), h('div', { class: 'muted small' }, b.pages ? b.pages + ' Seiten' : ''))),
+      h('div', { class: 'row wrap' }, Object.entries(FORMATS).filter(([k]) => k !== 'custom').map(([k, f]) =>
+        h('button', { class: 'btn small', onclick: () => { b.format = k; b.heightCm = f.h; b.widthCm = f.w; show(); } }, `${f.label} ${fmtCm(f.h)}`))),
+      h('div', { class: 'row' },
+        num1('Höhe (cm)', () => b.heightCm, v => { b.heightCm = v; b.format = 'custom'; }),
+        num1('Breite (cm)', () => b.widthCm, v => { b.widthCm = v; b.format = 'custom'; }),
+        num1('Dicke (cm)', () => b.thicknessCm, v => { b.thicknessCm = v; b.thicknessFromPhoto = true; }, 0.1)),
+      h('div', { class: 'muted small' }, 'Tipp: Höhe/Breite/Dicke mit Lineal am echten Buch messen. Die Dicke bestimmt, wie breit das Buch im Regal steht.'));
+  };
+  const save = async (mark) => { const b = todo[i]; if (mark) b.measured = true; await saveBook(b); };
+  const s = sheet({ title: '📏 Maße erfassen', body, actions: [
+    { label: 'Schließen', onclick: c => { c(true); render(); } },
+    { label: '‹', onclick: async () => { await save(false); if (i > 0) { i--; show(); } } },
+    { label: 'Überspringen', onclick: async () => { await save(false); if (i < todo.length - 1) { i++; show(); } else { s.close(); render(); } } },
+    { label: 'Speichern ›', kind: 'primary', onclick: async () => { await save(true); if (i < todo.length - 1) { i++; show(); } else { s.close(); render(); toast('Alle Maße erfasst.'); } } },
+  ] });
+  show();
 }
 
 function randomBook() {

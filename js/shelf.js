@@ -55,6 +55,9 @@ export function bookEl(b, ctx) {
   } else {
     el.append(generated(b, m, bw, ctx));
   }
+  if (ctx.showDims) {
+    el.append(h('span', { class: 'dim-lbl' }, `${fmtCm(b.heightCm)} × ${fmtCm(isFace(m) ? b.widthCm : b.thicknessCm)}`));
+  }
   return el;
 }
 
@@ -80,7 +83,8 @@ export function renderRegal(shelf, fachBooks, ctx) {
       const list = fachBooks[i] || [];
       const used = fachUsed(list, ctx.capMode || ctx.mode);
       const fach = h('div', { class: 'fach', dataset: { shelf: shelf.id, fach: i }, style: { width: f.w * ppc + 'px' } });
-      const inside = h('div', { class: 'fach-in', style: { height: f.h * ppc + 'px' } });
+      const inside = h('div', { class: 'fach-in' + (ctx.showDims ? ' ruler' : ''), style: { height: f.h * ppc + 'px', '--ppc5': ppc * 5 + 'px' } });
+      if (ctx.showDims) for (let cm = 5; cm < f.h; cm += 5) inside.append(h('span', { class: 'ruler-t', style: { bottom: cm * ppc + 'px' } }, cm));
       let gapDone = false;
       const addGap = () => { if (!gapDone) { gapDone = true; inside.append(h('div', { class: 'fach-gap' })); } };
       list.forEach(b => {
