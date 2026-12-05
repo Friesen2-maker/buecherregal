@@ -62,7 +62,10 @@ export function renderRegal(shelf, fachBooks, ctx) {
   const ppc = ctx.ppc;
   const cols = Math.max(1, shelf.cols || 1);
   const frame = h('div', { class: `regal theme-${shelf.theme || 'white'}`, dataset: { shelf: shelf.id } });
-  frame.append(h('div', { class: 'regal-name' }, shelf.name));
+  {
+    const all = fachBooks.flat();
+    frame.append(h('div', { class: 'regal-name' }, `${shelf.name} · ${all.length} Bücher, ${all.filter(b => b.read).length} gelesen`));
+  }
   const body = h('div', { class: 'regal-body' });
   for (let start = 0; start < shelf.faecher.length; start += cols) {
     const row = h('div', { class: 'regal-row' });

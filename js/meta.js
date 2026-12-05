@@ -69,3 +69,50 @@ export async function fetchCoverBlob(url) {
     return b;
   } catch { return null; }
 }
+
+const norm = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+// Sucht ein Buch ohne ISBN über Titel + Autor:in. Liefert nur Treffer, deren Titel passt und die eine ISBN-13 haben.
+export async function searchBook(title, authors) {
+  const t = norm(title);
+  if (!t) return null;
+  const surname = norm((authors || '').split(',')[0]).split(' ').pop();
+  const titleOk = x => { const n = norm(x); return n.includes(t) || t.includes(n); };
+  const authOk = a => !surname || norm(a).includes(surname);
+  try {
+    const q = 'intitle:' + encodeURIComponent('"' + title + '"') + (surname ? '+inauthor:' + encodeURIComponent(surname) : '');
+    const r = await fetch('https://www.googleapis.com/books/v1/volumes?q=' + q + '&maxResults=10&printType=books');
+    if (r.ok) {
+      const j = await r.json();
+      let best = null;
+      for (const it of j.items || []) {
+        const v = it.volumeInfo || {};
+        const id13 = (v.industryIdentifiers || []).find(x => x.type === 'ISBN_13');
+        if (!id13 || !titleOk(v.title) || !authOk((v.authors || []).join(' '))) continue;
+        const cand = { it, v, isbn: id13.identifier, de: v.language === 'de' };
+        if (!best || (cand.de && !best.de)) best = cand;
+      }
+      if (best) {
+        const { it, v } = best;
+        return {
+          isbn: best.isbn, title: v.title || '', authors: (v.authors || []).join(', '), pages: v.pageCount || 0,
+          previewLink: v.previewLink || '', source: 'Google Books',
+          coverUrl: v.imageLinks && it.id ? 'https://books.google.com/books/content?id=' + it.id + '&printsec=frontcover&img=1&zoom=2' : '',
+        };
+      }
+    }
+  } catch { /* offline */ }
+  try {
+    const r = await fetch('https://openlibrary.org/search.json?limit=8&fields=title,author_name,isbn,number_of_pages_median&title=' + encodeURIComponent(title) + (surname ? '&author=' + encodeURIComponent(surname) : ''));
+    if (r.ok) {
+      const j = await r.json();
+      for (const d of j.docs || []) {
+        const i13 = (d.isbn || []).find(x => x.length === 13);
+        if (i13 && titleOk(d.title) && authOk((d.author_name || []).join(' '))) {
+          return { isbn: i13, title: d.title, authors: (d.author_name || []).join(', '), pages: d.number_of_pages_median || 0, previewLink: '', coverUrl: '', source: 'Open Library' };
+        }
+      }
+    }
+  } catch { /* offline */ }
+  return null;
+}

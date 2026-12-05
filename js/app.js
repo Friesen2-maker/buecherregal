@@ -1,14 +1,14 @@
 // Bücherregal – Hauptprogramm: Zustand, Ansichten, Buch-Dialog, Regal-Editor, Sortierung, Backup
+import { VERSION } from './version.js';
 import { h, setChildren, uid, clamp, fmtCm, num, normalizeIsbn, thaliaUrl, amazonUrl, avgColor, blobToDataURL, dataURLToBlob, byOrder } from './util.js';
 import { db } from './db.js';
 import { toast, sheet, confirmDlg } from './ui.js';
-import { lookupIsbn, fetchCoverBlob } from './meta.js';
+import { lookupIsbn, fetchCoverBlob, searchBook } from './meta.js';
 import { scanBarcode, scannerSupported } from './scan.js';
 import { openCropper } from './crop.js';
 import { renderRegal, MODES, footprint, fachUsed, defaultColor } from './shelf.js';
 import { autoSort } from './sort.js';
 
-const VERSION = '1.0.0';
 
 // ---------------------------------------------------------------- Zustand
 const S = {
@@ -52,7 +52,7 @@ function newBook() {
   return {
     id: uid(), isbn: '', title: '', authors: '', series: '', seriesNo: 0, genre: '', pages: 0,
     format: 'kb', heightCm: 20.5, widthCm: 13.5, thicknessCm: 2.5, thicknessFromPhoto: false,
-    display: null, coverUrl: '', previewLink: '', color: null, notes: '',
+    display: null, coverUrl: '', previewLink: '', color: null, notes: '', read: false,
     shelfId: null, fach: null, order: 0, added: Date.now(),
   };
 }
@@ -202,7 +202,7 @@ function renderSelBar() {
 }
 
 function viewRegal() {
-  const root = h('div', { class: 'view' });
+  const root = h('div', { class: 'view' + (S.sortMode ? ' sorting-view' : '') });
   const seg = h('div', { class: 'seg' }, ['spine', 'edge', 'cover'].map(k =>
     h('button', { class: S.settings.mode === k ? 'on' : '', onclick: () => { S.settings.mode = k; saveSettings(); render(); } }, MODES[k])));
   const zoom = h('input', { type: 'range', min: 4, max: 26, step: 0.5, value: S.settings.ppc, 'aria-label': 'Zoom' });
@@ -214,6 +214,15 @@ function viewRegal() {
     h('button', { class: 'btn', onclick: openAutoSort }, '⚡ Auto'),
     h('label', { class: 'zoom' }, '🔍', zoom)));
 
+  {
+    const placed = S.books.length - stackBooks().length;
+    const read = S.books.filter(b => b.read).length;
+    root.append(h('div', { class: 'stats' },
+      h('span', {}, h('b', {}, S.books.length), ' Bücher gesamt'),
+      h('span', {}, h('b', {}, placed), ' im Regal'),
+      h('span', {}, h('b', {}, stackBooks().length), ' auf dem Stapel'),
+      h('span', {}, h('b', {}, read), ' gelesen')));
+  }
   const days = (Date.now() - (S.settings.lastBackup || 0)) / 864e5;
   if (S.books.length >= 5 && (!S.settings.lastBackup || days > 30)) {
     const msg = S.settings.lastBackup ? 'Dein letztes Backup ist älter als 30 Tage.' : 'Noch kein Backup erstellt – alle Daten liegen nur auf diesem Gerät.';
@@ -224,6 +233,7 @@ function viewRegal() {
     S.shelves.map(sh => chip(sh.name, S.settings.shelfId === sh.id, () => { S.settings.shelfId = sh.id; saveSettings(); render(); })),
     chip('Alle', S.settings.shelfId === 'all', () => { S.settings.shelfId = 'all'; saveSettings(); render(); })));
 
+  if (S.sortMode && S.books.length) root.append(h('div', { class: 'hint' }, 'Buch mit dem Finger ziehen und ablegen (auch zwischen Bücher oder auf den Stapel) – oder antippen und dann das Ziel antippen.'));
   if (!S.books.length) {
     root.append(h('div', { class: 'hint' }, 'Noch keine Bücher. Tippe unten rechts auf „+“, scanne die ISBN auf der Buchrückseite und fotografiere dann Rücken, Farbschnitt, Cover und Rückseite.'));
   }
@@ -240,7 +250,7 @@ function viewRegal() {
 
   const st = stackBooks();
   const stackBox = h('div', { class: 'stack' + (S.sortMode && S.selected ? ' drop' : '') },
-    h('div', { class: 'stack-h' }, `Stapel (${st.length}) – Bücher ohne Platz im Regal`),
+    h('div', { class: 'stack-h' }, `Stapel (${st.length}, davon ${st.filter(b => b.read).length} gelesen) – Bücher ohne Platz im Regal`),
     st.length
       ? h('div', { class: 'stack-list' }, st.map(b => h('button', {
         class: 'stack-chip' + (S.selected === b.id ? ' sel' : ''), dataset: { id: b.id },
@@ -251,8 +261,136 @@ function viewRegal() {
     if (S.sortMode && S.selected) { await placeBook(S.selected, null, null); S.selected = null; render(); }
   });
   root.append(stackBox);
+  enableDrag(wall, stackBox);
   root.append(h('button', { class: 'fab', 'aria-label': 'Buch hinzufügen', onclick: openAddMenu }, '+'));
   return root;
+}
+
+
+// ---------------------------------------------------------------- Ziehen & Ablegen
+let suppressUntil = 0;
+document.addEventListener('click', e => { if (Date.now() < suppressUntil) { e.stopPropagation(); e.preventDefault(); } }, true);
+
+function enableDrag(wall, stackBox) {
+  const root = wall.parentElement;
+  let press = null, drag = null, raf = 0;
+  const blockTouch = e => { if (press && (drag || press.armed)) e.preventDefault(); };
+  document.addEventListener('touchmove', blockTouch, { passive: false });
+  root.addEventListener('contextmenu', e => { if (e.target.closest('.book,.stack-chip')) e.preventDefault(); });
+
+  root.addEventListener('pointerdown', e => {
+    if (e.button > 0) return;
+    const el = e.target.closest('.book, .stack-chip');
+    if (!el || !el.dataset.id || press || drag) return;
+    press = { id: el.dataset.id, el, x: e.clientX, y: e.clientY, pid: e.pointerId, armed: false, timer: 0 };
+    if (!S.sortMode) press.timer = setTimeout(() => { if (press) { press.armed = true; startDrag(press.x, press.y); } }, 380);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+  });
+
+  function move(e) {
+    if (!press || e.pointerId !== press.pid) return;
+    if (!drag) {
+      const dist = Math.hypot(e.clientX - press.x, e.clientY - press.y);
+      if (S.sortMode) { if (dist > 10) startDrag(e.clientX, e.clientY); }
+      else if (dist > 10) { clearTimeout(press.timer); cleanupPress(); return; }
+      if (!drag) return;
+    }
+    drag.x = e.clientX; drag.y = e.clientY;
+    e.preventDefault();
+    place(); target();
+  }
+  function startDrag(x, y) {
+    if (drag || !press) return;
+    const el = press.el;
+    const r = el.getBoundingClientRect();
+    const ghost = el.cloneNode(true);
+    ghost.classList.add('drag-ghost');
+    ghost.style.width = r.width + 'px'; ghost.style.height = r.height + 'px';
+    document.body.append(ghost);
+    el.classList.add('dragging-src');
+    document.body.classList.add('dragging');
+    navigator.vibrate?.(15);
+    drag = { id: press.id, ghost, src: el, x, y, tgt: null, line: null, mark: null };
+    place(); target(); loop();
+  }
+  const place = () => { drag.ghost.style.left = drag.x + 'px'; drag.ghost.style.top = drag.y + 'px'; };
+
+  function computeTarget(x, y) {
+    const sb = stackBox.getBoundingClientRect();
+    if (x >= sb.left && x <= sb.right && y >= sb.top && y <= sb.bottom) return { stack: true };
+    let best = null, bd = 70;
+    wall.querySelectorAll('.fach').forEach(f => {
+      const r = (f.querySelector('.fach-in') || f).getBoundingClientRect();
+      const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+      const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+      const d = Math.hypot(dx, dy);
+      if (d < bd) { bd = d; best = { f, r }; }
+    });
+    if (!best) return null;
+    const books = [...best.f.querySelectorAll('.book')].filter(b => b.dataset.id !== drag.id);
+    let index = 0;
+    books.forEach(b => { const br = b.getBoundingClientRect(); if (br.left + br.width / 2 < x) index++; });
+    let lx;
+    if (!books.length) lx = best.r.left + 4;
+    else if (index < books.length) lx = books[index].getBoundingClientRect().left;
+    else lx = books[books.length - 1].getBoundingClientRect().right;
+    lx = Math.max(best.r.left, Math.min(best.r.right, lx));
+    return { shelf: best.f.dataset.shelf, fach: +best.f.dataset.fach, index, lx, top: best.r.top, h: best.r.height, inEl: best.f.querySelector('.fach-in') };
+  }
+  function target() {
+    const t = computeTarget(drag.x, drag.y);
+    drag.tgt = t;
+    drag.mark?.classList.remove('drop-target'); drag.mark = null;
+    if (!drag.line) { drag.line = document.createElement('div'); drag.line.className = 'drop-line'; document.body.append(drag.line); }
+    if (t && t.stack) { stackBox.classList.add('drop-target'); drag.line.style.display = 'none'; return; }
+    stackBox.classList.remove('drop-target');
+    if (!t) { drag.line.style.display = 'none'; return; }
+    drag.mark = t.inEl; t.inEl?.classList.add('drop-target');
+    Object.assign(drag.line.style, { display: 'block', left: t.lx - 2 + 'px', top: t.top + 'px', height: t.h + 'px' });
+  }
+  function loop() {
+    cancelAnimationFrame(raf);
+    const tick = () => {
+      if (!drag) return;
+      const wr = wall.getBoundingClientRect(), main = document.getElementById('main'), mr = main.getBoundingClientRect();
+      let moved = false;
+      if (drag.x < wr.left + 48) { wall.scrollLeft -= 12; moved = true; } else if (drag.x > wr.right - 48) { wall.scrollLeft += 12; moved = true; }
+      if (drag.y < mr.top + 60) { main.scrollTop -= 14; moved = true; } else if (drag.y > mr.bottom - 120) { main.scrollTop += 14; moved = true; }
+      if (moved) target();
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+  }
+  async function up(e) {
+    if (!press || e.pointerId !== press.pid) return;
+    const d = drag;
+    cleanupPress();
+    if (!d) return;
+    suppressUntil = Date.now() + 350;
+    const t = d.tgt;
+    endDrag(d);
+    if (t && t.stack) { await placeBook(d.id, null, null); }
+    else if (t) { await placeBook(d.id, t.shelf, t.fach, t.index); }
+    else return;
+    S.selected = null; render();
+  }
+  function cancel() { const d = drag; cleanupPress(); if (d) { suppressUntil = Date.now() + 350; endDrag(d); } }
+  function endDrag(d) {
+    cancelAnimationFrame(raf);
+    d.ghost.remove(); d.line?.remove(); d.src.classList.remove('dragging-src');
+    d.mark?.classList.remove('drop-target'); stackBox.classList.remove('drop-target');
+    document.body.classList.remove('dragging');
+    drag = null;
+  }
+  function cleanupPress() {
+    if (press) clearTimeout(press.timer);
+    press = null;
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', cancel);
+  }
 }
 
 async function onShelfClick(ev) {
@@ -497,6 +635,7 @@ function bookSheet(draft, isNew, opts = {}) {
           .map(([v, l]) => h('option', { value: v, selected: (draft.display || '') === v }, l)))),
       h('h3', {}, 'Leseprobe'),
       readLinks(),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!draft.read, onchange: e => { draft.read = e.target.checked; } }), ' ✓ Gelesen'),
       field('Notizen', h('textarea', { class: 'in', rows: 2, oninput: e => { draft.notes = e.target.value; } }, draft.notes || '')),
       h('div', { class: 'muted small' }, '📍 ' + (isNew ? 'wird auf den Stapel gelegt' : locationLabel(draft))));
     if (s?.body) s.body.scrollTop = scrollTop;
@@ -701,6 +840,49 @@ function openAutoSort() {
   build();
 }
 
+// Bücherliste importieren (ergänzt, ersetzt nichts). Format: {"books":[{isbn,title,authors,series,seriesNo,genre,pages,read}]}
+async function importBookList(text) {
+  let data;
+  try { data = JSON.parse(text); } catch { throw new Error('Keine gültige JSON-Datei.'); }
+  const rows = Array.isArray(data) ? data : data.books;
+  if (!Array.isArray(rows) || !rows.length) throw new Error('Keine Bücher in der Datei gefunden.');
+  const key = b => normalizeIsbn(b.isbn) || ((b.title || '') + '|' + (b.authors || '')).toLowerCase();
+  const have = new Set(S.books.map(key));
+  let added = 0, skipped = 0, resolved = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (!r.title && !r.isbn) continue;
+    if (have.has(key(r))) { skipped++; continue; }
+    const b = newBook();
+    Object.assign(b, {
+      isbn: normalizeIsbn(r.isbn) || '', title: r.title || '', authors: r.authors || '', series: r.series || '',
+      seriesNo: +r.seriesNo || 0, genre: r.genre || '', pages: +r.pages || 0, read: !!r.read, notes: r.notes || '',
+    });
+    if (r.display) b.display = r.display;
+    toast(`Importiere ${i + 1} / ${rows.length} …`, 1200);
+    try {
+      let info = null;
+      if (b.isbn) info = await lookupIsbn(b.isbn);
+      else if (b.title) { info = await searchBook(b.title, b.authors); if (info?.isbn) { b.isbn = info.isbn; resolved++; } }
+      if (info) {
+        if (!b.title) b.title = info.title;
+        if (!b.authors) b.authors = info.authors;
+        if (!b.pages && info.pages) b.pages = info.pages;
+        if (info.previewLink) b.previewLink = info.previewLink;
+        if (info.coverUrl) b.coverUrl = info.coverUrl;
+      }
+    } catch { /* offline: Buch trotzdem anlegen */ }
+    if (b.pages) b.thicknessCm = estThickness(b.pages);
+    b.order = S.books.length;
+    S.books.push(b);
+    have.add(key(b));
+    await saveBook(b);
+    added++;
+  }
+  render();
+  return { added, skipped, resolved };
+}
+
 // ---------------------------------------------------------------- Backup / Mehr
 async function buildBackupBlob() {
   const photos = await db.all('photos');
@@ -767,7 +949,21 @@ function viewMore() {
     if (!(await confirmDlg('Die Sicherung ersetzt ALLE aktuellen Daten in dieser App. Fortfahren?', 'Importieren', true))) return;
     try { await importBackupText(await f.text()); toast('Sicherung wiederhergestellt.'); } catch (e) { toast('Import fehlgeschlagen: ' + e.message, 4500); }
   });
+  const imp2 = h('input', { type: 'file', accept: 'application/json,.json', style: { display: 'none' } });
+  imp2.addEventListener('change', async () => {
+    const f = imp2.files[0];
+    if (!f) return;
+    try {
+      const r = await importBookList(await f.text());
+      toast(`${r.added} Bücher hinzugefügt (${r.resolved} ISBNs automatisch gefunden), ${r.skipped} schon vorhanden. Neue Bücher liegen auf dem Stapel.`, 6000);
+    } catch (e) { toast('Import fehlgeschlagen: ' + e.message, 4500); }
+    imp2.value = '';
+  });
   root.append(
+    h('div', { class: 'card' },
+      h('h3', {}, 'Bücherliste importieren'),
+      h('p', { class: 'muted small' }, 'Fügt Bücher aus einer Listen-Datei (.json) hinzu, ohne vorhandene Daten zu ersetzen. Fehlende ISBNs, Seitenzahlen und Cover werden online gesucht (Internet nötig). Die Bücher landen auf dem Stapel.'),
+      h('button', { class: 'btn', onclick: () => imp2.click() }, '⬆ Bücherliste importieren'), imp2),
     h('div', { class: 'card' },
       h('h3', {}, 'Backup'),
       h('p', { class: 'muted small' }, 'Alle Daten liegen nur auf diesem Handy. Mach regelmäßig ein Backup und speichere die Datei zusätzlich z. B. in der Cloud oder sende sie dir selbst.'),
