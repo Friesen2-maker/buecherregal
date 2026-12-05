@@ -9,7 +9,7 @@ function parseCm(v) {
 export async function lookupIsbn(isbn13) {
   const out = {
     isbn: isbn13, title: '', authors: '', pages: 0, publisher: '', year: '',
-    coverUrl: '', previewLink: '', dims: null, source: '',
+    coverUrl: '', previewLink: '', dims: null, source: '', description: '',
   };
   try {
     const r = await fetch('https://www.googleapis.com/books/v1/volumes?q=isbn:' + isbn13 + '&maxResults=3');
@@ -24,6 +24,7 @@ export async function lookupIsbn(isbn13) {
         out.publisher = v.publisher || '';
         out.year = (v.publishedDate || '').slice(0, 4);
         out.previewLink = v.previewLink || '';
+        out.description = cleanText(v.description);
         if (it.id && v.imageLinks) {
           out.coverUrl = 'https://books.google.com/books/content?id=' + it.id + '&printsec=frontcover&img=1&zoom=2';
         }
@@ -56,6 +57,56 @@ export async function lookupIsbn(isbn13) {
   }
   if (!out.coverUrl) out.coverUrl = 'https://covers.openlibrary.org/b/isbn/' + isbn13 + '-L.jpg?default=false';
   return out;
+}
+
+const cleanText = t => String(t || '').replace(/<br\s*\/?>|<\/p>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+
+// Prüft, ob unter der Adresse wirklich ein Bild (nicht nur ein Platzhalter) liegt
+export function imageOk(url, minW = 80) {
+  return new Promise(res => {
+    const im = new Image();
+    const t = setTimeout(() => { im.src = ''; res(false); }, 7000);
+    im.onload = () => { clearTimeout(t); res(im.naturalWidth >= minW && im.naturalHeight >= minW * 1.2); };
+    im.onerror = () => { clearTimeout(t); res(false); };
+    im.src = url;
+  });
+}
+
+// Weitere Cover-Quellen für eine ISBN: Open Library, Buchhandels-Datenbank (DNB/MVB) – ohne Gewähr, nicht jedes Buch ist dort
+export const extraCoverUrls = isbn13 => [
+  'https://covers.openlibrary.org/b/isbn/' + isbn13 + '-L.jpg?default=false',
+  'https://portal.dnb.de/opac/mvb/cover?isbn=' + isbn13,
+];
+
+// Liefert die erste Adresse, hinter der wirklich ein Bild liegt (zuerst die bevorzugte)
+export async function bestCover(isbn13, preferred) {
+  for (const u of [preferred, ...extraCoverUrls(isbn13)].filter(Boolean)) if (await imageOk(u)) return u;
+  return '';
+}
+
+// Alle auffindbaren Cover (auch andere Ausgaben) zur Auswahl
+export async function coverChoices(isbn13, title, authors) {
+  const cand = [];
+  const add = (url, label) => { if (url && !cand.some(c => c.url === url)) cand.push({ url, label }); };
+  try {
+    const qs = [];
+    if (isbn13) qs.push('isbn:' + isbn13);
+    const surname = norm((authors || '').split(',')[0]).split(' ').pop();
+    if (title) qs.push('intitle:' + encodeURIComponent('"' + title.split(/[:(]/)[0].trim() + '"') + (surname ? '+inauthor:' + encodeURIComponent(surname) : ''));
+    for (const q of qs) {
+      const r = await fetch('https://www.googleapis.com/books/v1/volumes?q=' + q + '&maxResults=12&printType=books');
+      if (!r.ok) continue;
+      const j = await r.json();
+      for (const it of j.items || []) {
+        const v = it.volumeInfo || {};
+        if (!it.id || !v.imageLinks) continue;
+        add('https://books.google.com/books/content?id=' + it.id + '&printsec=frontcover&img=1&zoom=2', [v.publisher, (v.publishedDate || '').slice(0, 4), v.language].filter(Boolean).join(' · ') || 'Google Books');
+      }
+    }
+  } catch { /* offline */ }
+  if (isbn13) extraCoverUrls(isbn13).forEach((u, i) => add(u, i ? 'Buchhandel (DNB)' : 'Open Library'));
+  const ok = await Promise.all(cand.map(c => imageOk(c.url).then(v => v ? c : null)));
+  return ok.filter(Boolean);
 }
 
 // Lädt ein Cover als Blob (falls der Server das erlaubt); sonst null -> dann wird die URL direkt angezeigt
@@ -115,4 +166,33 @@ export async function searchBook(title, authors) {
     }
   } catch { /* offline */ }
   return null;
+}
+
+// Weitere Titel einer Autor:in (Google Books, nur Bücher mit ISBN-13; Treffer können unvollständig oder doppelt sein)
+export async function searchAuthor(name) {
+  const n = norm(name);
+  if (!n) return [];
+  const surname = n.split(' ').pop();
+  const out = new Map();
+  for (const lang of ['de', '']) {
+    try {
+      const r = await fetch('https://www.googleapis.com/books/v1/volumes?q=' + encodeURIComponent('inauthor:"' + name + '"') + '&maxResults=40&printType=books&orderBy=relevance' + (lang ? '&langRestrict=' + lang : ''));
+      if (!r.ok) continue;
+      const j = await r.json();
+      for (const it of j.items || []) {
+        const v = it.volumeInfo || {};
+        const id13 = (v.industryIdentifiers || []).find(x => x.type === 'ISBN_13');
+        if (!id13 || !v.title || !(v.authors || []).some(a => norm(a).includes(surname))) continue;
+        const key = norm(v.title.split(/[:(]/)[0]);
+        if (out.has(key)) continue;
+        out.set(key, {
+          isbn: id13.identifier, title: v.title, authors: (v.authors || []).join(', '), pages: v.pageCount || 0,
+          coverUrl: v.imageLinks && it.id ? 'https://books.google.com/books/content?id=' + it.id + '&printsec=frontcover&img=1&zoom=1' : '',
+          year: (v.publishedDate || '').slice(0, 4),
+        });
+      }
+      if (out.size >= 8) break;
+    } catch { /* offline */ }
+  }
+  return [...out.values()];
 }

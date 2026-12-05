@@ -3,7 +3,7 @@ import { VERSION } from './version.js';
 import { h, setChildren, uid, clamp, fmtCm, num, normalizeIsbn, thaliaUrl, amazonUrl, amazonReviewsUrl, avgColor, blobToDataURL, dataURLToBlob, byOrder } from './util.js';
 import { db } from './db.js';
 import { toast, toastKeep, sheet, confirmDlg } from './ui.js';
-import { lookupIsbn, fetchCoverBlob, searchBook } from './meta.js';
+import { lookupIsbn, fetchCoverBlob, searchBook, searchAuthor, bestCover, coverChoices } from './meta.js';
 import { scanBarcode, scannerSupported } from './scan.js';
 import { readIsbnsFromPhoto } from './ocr.js';
 import { playIntro } from './intro.js';
@@ -25,6 +25,8 @@ const S = {
   query: '',
   genreFilter: '',
   statusFilter: '',
+  selectMode: false,
+  multi: new Set(),
   listSort: 'title',
 };
 
@@ -102,7 +104,7 @@ function newBook() {
   return {
     id: uid(), isbn: '', title: '', authors: '', series: '', seriesNo: 0, genre: '', pages: 0,
     format: 'kb', heightCm: 20.5, widthCm: 13.5, thicknessCm: 2.5, thicknessFromPhoto: false,
-    display: null, coverUrl: '', previewLink: '', color: null, notes: '', read: false, rating: 0, review: '', readDate: '', lent: null,
+    display: null, coverUrl: '', previewLink: '', color: null, notes: '', read: false, rating: 0, review: '', readDate: '', lent: null, print: true, ebook: false, audio: false, reader: '', blurb: '',
     shelfId: null, fach: null, order: 0, added: Date.now(),
   };
 }
@@ -172,8 +174,11 @@ function fachLists(shelf) {
   return lists;
 }
 const shelfById = id => S.shelves.find(s => s.id === id);
-const stackBooks = () => S.books.filter(b => !b.shelfId || !shelfById(b.shelfId));
+const isDigital = b => b.print === false;
+const physBooks = () => S.books.filter(b => !isDigital(b));
+const stackBooks = () => physBooks().filter(b => !b.shelfId || !shelfById(b.shelfId));
 function locationLabel(b) {
+  if (isDigital(b)) return 'nur digital (kein gedrucktes Buch)';
   const s = b.shelfId && shelfById(b.shelfId);
   return s ? `${s.name} · Fach ${b.fach + 1}` : 'Stapel (noch kein Platz)';
 }
@@ -271,10 +276,12 @@ function viewRegal() {
     h('label', { class: 'zoom' }, '🔍', zoom)));
 
   {
-    const placed = S.books.length - stackBooks().length;
+    const placed = physBooks().length - stackBooks().length;
     const read = S.books.filter(b => b.read).length;
+    const nDig = S.books.length - physBooks().length;
     root.append(h('div', { class: 'stats' },
-      h('span', {}, h('b', {}, S.books.length), ' Bücher gesamt'),
+      h('span', {}, h('b', {}, physBooks().length), ' Bücher gesamt'),
+      nDig ? h('span', {}, h('b', {}, nDig), ' nur digital') : null,
       h('span', {}, h('b', {}, placed), ' im Regal'),
       h('span', {}, h('b', {}, stackBooks().length), ' auf dem Stapel'),
       h('span', {}, h('b', {}, read), ' gelesen')));
@@ -494,8 +501,9 @@ function viewBooks() {
   const ssel = h('select', { class: 'in', onchange: e => { S.listSort = e.target.value; refresh(); } },
     [['title', 'Titel A–Z'], ['author', 'Autor:in A–Z'], ['added', 'Zuletzt hinzugefügt'], ['rating', 'Beste Bewertung']].map(([v, l]) => h('option', { value: v, selected: S.listSort === v }, l)));
   const stsel = h('select', { class: 'in', onchange: e => { S.statusFilter = e.target.value; refresh(); } },
-    [['', 'Alle'], ['unread', 'Ungelesen'], ['read', 'Gelesen'], ['rated', 'Bewertet'], ['lent', 'Verliehen']].map(([v, l]) => h('option', { value: v, selected: S.statusFilter === v }, l)));
+    [['', 'Alle'], ['unread', 'Ungelesen'], ['read', 'Gelesen'], ['rated', 'Bewertet'], ['lent', 'Verliehen'], ['ebook', '📱 E-Book'], ['audio', '🎧 Hörbuch'], ['digital', 'Nur digital']].map(([v, l]) => h('option', { value: v, selected: S.statusFilter === v }, l)));
   const count = h('div', { class: 'muted small' });
+  const pickBar = h('div', { class: 'row wrap' });
   const list = h('div', { class: 'blist' });
   function refresh() {
     const ql = S.query.trim().toLowerCase();
@@ -506,28 +514,127 @@ function viewBooks() {
       if (S.statusFilter === 'read' && !b.read) return false;
       if (S.statusFilter === 'rated' && !b.rating) return false;
       if (S.statusFilter === 'lent' && !b.lent?.to) return false;
+      if (S.statusFilter === 'ebook' && !b.ebook) return false;
+      if (S.statusFilter === 'audio' && !b.audio) return false;
+      if (S.statusFilter === 'digital' && !isDigital(b)) return false;
       if (!ql) return true;
       return [b.title, b.authors, b.series, b.isbn, b.genre].some(x => (x || '').toLowerCase().includes(ql));
     });
     arr.sort((a, b) => S.listSort === 'rating' ? (b.rating || 0) - (a.rating || 0) || cmpDe(a.title, b.title) : S.listSort === 'added' ? b.added - a.added : S.listSort === 'author' ? cmpDe(a.authors, b.authors) || cmpDe(a.title, b.title) : cmpDe(a.title, b.title));
     count.textContent = `${arr.length} von ${S.books.length} Büchern`;
+    pickBar.replaceChildren(
+      h('button', { class: 'btn small' + (S.selectMode ? ' primary' : ''), onclick: () => { S.selectMode = !S.selectMode; S.multi.clear(); refresh(); } }, S.selectMode ? '✔ Auswahl beenden' : '☑ Auswählen'),
+      h('button', { class: 'btn small', onclick: randomBook }, '🎲 Zufallsbuch'),
+      h('button', { class: 'btn small', onclick: openAuthors }, '👤 Autor:innen'),
+      S.selectMode ? h('button', { class: 'btn small', onclick: () => { arr.forEach(b => S.multi.add(b.id)); refresh(); } }, 'Alle gezeigten') : null,
+      S.selectMode && S.multi.size ? h('button', { class: 'btn small primary', onclick: () => moveMulti() }, `Verschieben (${S.multi.size}) …`) : null);
     list.replaceChildren(...arr.map(b => {
       const url = photoUrl(b.id, 'cover') || coverFallback(b);
-      return h('button', { class: 'brow', onclick: () => openBook(b.id) },
+      return h('button', { class: 'brow' + (S.multi.has(b.id) ? ' picked' : ''), onclick: () => { if (S.selectMode) { if (S.multi.has(b.id)) S.multi.delete(b.id); else S.multi.add(b.id); refresh(); } else openBook(b.id); } },
+        S.selectMode ? h('span', { class: 'pickbox' }, S.multi.has(b.id) ? '☑' : '☐') : null,
         h('div', { class: 'thumb', style: { background: defaultColor(b) } }, url ? h('img', { src: url, alt: '', loading: 'lazy' }) : null),
         h('div', { class: 'brow-t' },
           h('div', { class: 'brow-title' }, b.title || '(ohne Titel)'),
           h('div', { class: 'muted small' }, [b.authors, b.series ? `${b.series}${b.seriesNo ? ' #' + b.seriesNo : ''}` : '', b.genre].filter(Boolean).join(' · ')),
           (b.rating || b.read) ? h('div', { class: 'small' }, h('span', { class: 'stars-s' }, stars(b.rating)), b.read ? ' ✓ gelesen' : '', b.review ? ' · 📝' : '') : null,
+          (b.ebook || b.audio || isDigital(b)) ? h('div', { class: 'small' }, [b.ebook ? '📱 E-Book' + (b.reader ? ' (' + b.reader + ')' : '') : '', b.audio ? '🎧 Hörbuch' : '', isDigital(b) ? '· nur digital' : ''].filter(Boolean).join('  ')) : null,
           b.lent?.to ? h('div', { class: 'small lent-t' }, `📤 verliehen an ${b.lent.to}${b.lent.since ? ' seit ' + new Date(b.lent.since).toLocaleDateString('de-DE') : ''}`) : null,
           h('div', { class: 'muted small' }, '📍 ' + locationLabel(b))));
     }));
     if (!arr.length) list.append(h('div', { class: 'hint' }, S.books.length ? 'Keine Treffer.' : 'Noch keine Bücher.'));
   }
-  root.append(q, h('div', { class: 'row' }, gsel, stsel, ssel), count, list);
+  root.append(q, h('div', { class: 'row' }, gsel, stsel, ssel), pickBar, count, list);
   refresh();
   root.append(h('button', { class: 'fab', 'aria-label': 'Buch hinzufügen', onclick: openAddMenu }, '+'));
   return root;
+}
+
+const firstAuthor = b => (b.authors || '').split(/,|;| und | & /)[0].trim();
+
+function openAuthors() {
+  const map = new Map();
+  S.books.forEach(b => { const a = firstAuthor(b); if (!a) return; const k = a.toLowerCase(); const e = map.get(k) || { name: a, n: 0 }; e.n++; map.set(k, e); });
+  const arr = [...map.values()].sort((a, b) => b.n - a.n || cmpDe(a.name, b.name));
+  const body = h('div', { class: 'col' },
+    arr.length ? arr.map(a => h('button', { class: 'btn', onclick: () => { s.close(); authorSheet(a.name); } }, `${a.name} · ${a.n}`)) : h('div', { class: 'hint' }, 'Noch keine Autor:innen erfasst.'));
+  const s = sheet({ title: 'Autor:innen', body });
+}
+
+function authorSheet(name) {
+  const own = S.books.filter(b => firstAuthor(b).toLowerCase() === name.toLowerCase()).sort((a, b) => cmpDe(a.series, b.series) || (a.seriesNo || 0) - (b.seriesNo || 0) || cmpDe(a.title, b.title));
+  const res = h('div', { class: 'col' });
+  const norm = x => (x || '').toLowerCase().replace(/[^a-z0-9äöüß]+/g, ' ').trim();
+  const body = h('div', { class: 'col' },
+    h('div', { class: 'muted small' }, `${own.length} Bücher von ${name} im Bestand`),
+    own.map(b => h('button', { class: 'brow', onclick: () => { s.close(); openBook(b.id); } },
+      h('div', { class: 'brow-t' }, h('div', { class: 'brow-title' }, b.title), h('div', { class: 'small muted' }, [b.series ? `${b.series}${b.seriesNo ? ' #' + b.seriesNo : ''}` : '', b.read ? '✓ gelesen' : 'ungelesen', stars(b.rating)].filter(Boolean).join(' · '))))),
+    h('button', { class: 'btn primary', onclick: async ev => {
+      ev.target.disabled = true; res.replaceChildren(h('div', { class: 'muted small' }, 'Suche läuft …'));
+      const list = (await searchAuthor(name)).filter(r => !S.books.some(b => b.isbn === r.isbn || norm(b.title) === norm(r.title)));
+      if (!list.length) { res.replaceChildren(h('div', { class: 'hint' }, 'Nichts Neues gefunden (oder keine Internetverbindung).')); ev.target.disabled = false; return; }
+      res.replaceChildren(h('div', { class: 'muted small' }, 'Weitere Titel laut Google Books (nicht vollständig, evtl. andere Ausgaben):'),
+        ...list.map(r => h('div', { class: 'row wrap' },
+          h('div', { style: { flex: '1' } }, h('b', {}, r.title), h('div', { class: 'small muted' }, [r.year, r.pages ? r.pages + ' S.' : ''].filter(Boolean).join(' · '))),
+          h('button', { class: 'btn small', onclick: async e => {
+            if (S.wishes.some(w => normalizeIsbn(w.isbn) === r.isbn)) { toast('Steht schon auf dem Wunschzettel.'); return; }
+            S.wishes.unshift({ ...newWish(), title: r.title, authors: r.authors, isbn: r.isbn, coverUrl: r.coverUrl }); await saveWishes(); e.target.disabled = true; e.target.textContent = '✓'; toast('→ Wunschzettel');
+          } }, '+ Wunsch'))));
+      ev.target.disabled = false;
+    } }, `🔎 Weitere Bücher von ${name} suchen`),
+    res);
+  const s = sheet({ title: name, body });
+}
+
+function randomBook() {
+  const pool = S.books.filter(b => !b.read);
+  if (!pool.length) { toast('Alle Bücher sind schon gelesen – oder es gibt noch keine.'); return; }
+  let cur = null;
+  const body = h('div', { class: 'col' });
+  const pick = () => {
+    let b; do { b = pool[Math.floor(Math.random() * pool.length)]; } while (pool.length > 1 && b === cur);
+    cur = b;
+    const url = photoUrl(b.id, 'cover') || coverFallback(b);
+    setChildren(body,
+      h('div', { class: 'rand' },
+        h('div', { class: 'thumb big', style: { background: defaultColor(b) } }, url ? h('img', { src: url, alt: '' }) : null),
+        h('div', { class: 'rand-t' }, h('b', {}, b.title), h('div', { class: 'muted' }, b.authors || ''), h('div', { class: 'muted small' }, [b.series ? `${b.series}${b.seriesNo ? ' #' + b.seriesNo : ''}` : '', b.genre, b.pages ? b.pages + ' Seiten' : ''].filter(Boolean).join(' · ')), h('div', { class: 'small' }, '📍 ' + locationLabel(b)))),
+      h('div', { class: 'muted small' }, `Zufällig aus ${pool.length} ungelesenen Büchern.`));
+  };
+  const s = sheet({ title: '🎲 Was lese ich als Nächstes?', body, actions: [
+    { label: 'Anderes', onclick: () => pick() },
+    { label: 'Details', kind: 'primary', onclick: c => { c(); openBook(cur.id); } },
+  ] });
+  pick();
+}
+
+// Mehrere Bücher gemeinsam in ein Regal/Fach oder auf den Stapel verschieben
+function moveMulti() {
+  const ids = [...S.multi];
+  const books = ids.map(id => S.books.find(b => b.id === id)).filter(b => b && !isDigital(b));
+  if (!books.length) { toast('Nur digitale Bücher gewählt – die haben keinen Regalplatz.'); return; }
+  const dest = { shelf: S.shelves[0]?.id || '', fach: 0 };
+  const body = h('div', { class: 'bookform' });
+  const build = () => {
+    const sh = shelfById(dest.shelf);
+    setChildren(body,
+      h('div', { class: 'muted small' }, `${books.length} Bücher werden hinten im Ziel-Fach angefügt.`),
+      h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Ziel'),
+        h('select', { class: 'in', onchange: e => { dest.shelf = e.target.value; dest.fach = 0; build(); } },
+          h('option', { value: '', selected: !dest.shelf }, 'Stapel (ohne Platz)'),
+          S.shelves.map(x => h('option', { value: x.id, selected: dest.shelf === x.id }, x.name)))),
+      sh ? h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Fach'),
+        h('select', { class: 'in', onchange: e => { dest.fach = +e.target.value; } },
+          sh.faecher.map((f, i) => f.void ? null : h('option', { value: i, selected: dest.fach === i }, `Fach ${i + 1} (${fmtCm(f.w)} × ${fmtCm(f.h)} cm)`)))) : null);
+  };
+  build();
+  sheet({ title: 'Bücher verschieben', body, actions: [
+    { label: 'Abbrechen', onclick: c => c(true) },
+    { label: 'Verschieben', kind: 'primary', onclick: async c => {
+      if (dest.shelf) { const sh = shelfById(dest.shelf); if (sh.faecher[dest.fach]?.void) dest.fach = sh.faecher.findIndex(f => !f.void); }
+      for (const b of books) await placeBook(b.id, dest.shelf || null, dest.shelf ? dest.fach : null, null);
+      S.multi.clear(); S.selectMode = false; c(); render(); toast(`${books.length} Bücher verschoben.`);
+    } },
+  ] });
 }
 
 // ---------------------------------------------------------------- Buch hinzufügen
@@ -617,6 +724,7 @@ function bookSheet(draft, isNew, opts = {}) {
     if (!draft.authors) draft.authors = info.authors;
     if (info.pages) { draft.pages = info.pages; if (!draft.thicknessFromPhoto) draft.thicknessCm = estThickness(info.pages); }
     if (info.previewLink) draft.previewLink = info.previewLink;
+    if (info.description && !draft.blurb) draft.blurb = info.description;
     if (info.coverUrl) draft.coverUrl = info.coverUrl;
     if (info.dims) {
       draft.format = 'custom'; draft.heightCm = info.dims.h;
@@ -624,12 +732,27 @@ function bookSheet(draft, isNew, opts = {}) {
       if (info.dims.t && !draft.thicknessFromPhoto) draft.thicknessCm = info.dims.t;
     }
     build();
-    const blob = await fetchCoverBlob(info.coverUrl);
+    const good = await bestCover(isbn, info.coverUrl);
+    if (good) { draft.coverUrl = good; build(); }
+    const blob = await fetchCoverBlob(good || info.coverUrl);
     if (blob) {
       await setPhoto(draft.id, 'coverOnline', blob, 0, 0);
       draft.color = await avgColor(blob);
       build();
     }
+  }
+
+  async function pickCover() {
+    const grid = h('div', { class: 'cover-grid' }, h('div', { class: 'muted small' }, 'Suche läuft …'));
+    const sh = sheet({ title: 'Cover wählen', body: h('div', { class: 'col' }, grid, h('div', { class: 'muted small' }, 'Zeigt Cover aus Google Books, Open Library und dem Buchhandel – auch andere Ausgaben. Tippe das passende an. Eigene Fotos haben Vorrang.')) });
+    const list = await coverChoices(normalizeIsbn(draft.isbn), draft.title, draft.authors);
+    if (!list.length) { grid.replaceChildren(h('div', { class: 'hint' }, 'Keine Cover gefunden (offline oder nicht gelistet).')); return; }
+    grid.replaceChildren(...list.map(c => h('button', { class: 'cover-opt', onclick: async () => {
+      sh.close(); draft.coverUrl = c.url;
+      const blob = await fetchCoverBlob(c.url);
+      if (blob) { await setPhoto(draft.id, 'coverOnline', blob, 0, 0); draft.color = await avgColor(blob); } else await removePhoto(draft.id, 'coverOnline');
+      build(); toast('Cover übernommen.');
+    } }, h('img', { src: c.url, alt: '' }), h('span', { class: 'small' }, c.label))));
   }
 
   async function takePhoto(side, camera) {
@@ -720,6 +843,16 @@ function bookSheet(draft, isNew, opts = {}) {
           .map(([v, l]) => h('option', { value: v, selected: (draft.display || '') === v }, l)))),
       h('h3', {}, 'Leseprobe'),
       readLinks(),
+      h('h3', {}, 'Cover & Klappentext'),
+      h('button', { class: 'btn', onclick: pickCover }, '🖼 Cover aus dem Internet wählen'),
+      field('Klappentext', h('textarea', { class: 'in', rows: 5, placeholder: 'Wird beim ISBN-Abruf automatisch gefüllt, wenn verfügbar.', oninput: e => { draft.blurb = e.target.value; } }, draft.blurb || '')),
+      h('h3', {}, 'Formate'),
+      h('div', { class: 'fmt-row' },
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: draft.print !== false, onchange: e => { draft.print = e.target.checked; build(); } }), ' 📕 Gedruckt (Regal)'),
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!draft.ebook, onchange: e => { draft.ebook = e.target.checked; build(); } }), ' 📱 E-Book'),
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!draft.audio, onchange: e => { draft.audio = e.target.checked; } }), ' 🎧 Hörbuch')),
+      draft.ebook ? field('Auf welchem Reader / in welcher App?', h('input', { class: 'in', value: draft.reader || '', placeholder: 'z. B. Kindle, Tolino, Kobo', oninput: e => { draft.reader = e.target.value; } })) : null,
+      draft.print === false ? h('div', { class: 'hint' }, 'Ohne „Gedruckt“ liegt das Buch weder im Regal noch auf dem Stapel – es erscheint nur in der Liste „Nur digital“.') : null,
       h('h3', {}, 'Meine Rezension'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!draft.read, onchange: e => { draft.read = e.target.checked; if (draft.read && !draft.readDate) draft.readDate = todayIso(); build(); } }), ' ✓ Gelesen'),
       draft.read ? field('Gelesen am', h('input', { class: 'in', type: 'date', value: draft.readDate || '', onchange: e => { draft.readDate = e.target.value; } })) : null,
@@ -741,6 +874,7 @@ function bookSheet(draft, isNew, opts = {}) {
     draft.heightCm = clamp(draft.heightCm || 20.5, 8, 40);
     draft.widthCm = clamp(draft.widthCm || 13.5, 5, 35);
     draft.thicknessCm = clamp(draft.thicknessCm || 2.5, 0.3, 12);
+    if (isDigital(draft)) { draft.shelfId = null; draft.fach = null; delete draft.anchor; }
     const i = S.books.findIndex(b => b.id === draft.id);
     if (i >= 0) S.books[i] = draft; else S.books.push(draft);
     await saveBook(draft);
@@ -785,6 +919,7 @@ function viewShelves() {
     const n = S.books.filter(b => b.shelfId === sh.id).length;
     root.append(h('div', { class: 'card' },
       h('div', { class: 'card-t' }, h('b', {}, sh.name), h('span', { class: 'muted small' }, `${sh.faecher.filter(f => !f.void).length} Fächer${sh.cols > 1 ? ` (${sh.cols} Spalten)` : ''} ${sh.depth ? ` · Tiefe ${fmtCm(sh.depth)} cm` : ''} · ${THEMES[sh.theme] || ''} · ${n} Bücher`)),
+      sh.memo ? h('div', { class: 'small' }, '📝 ' + sh.memo) : null,
       h('div', { class: 'muted small' }, sh.faecher.filter(f => !f.void).slice(0, 3).map(f => `${fmtCm(f.w)}×${fmtCm(f.h)} cm`).join(', ') + (sh.faecher.filter(f => !f.void).length > 3 ? ' …' : '')),
       h('div', { class: 'row wrap' },
         h('button', { class: 'btn small', onclick: () => shelfSheet(structuredClone(sh), false) }, 'Bearbeiten'),
@@ -877,6 +1012,7 @@ function shelfSheet(draft, isNew, note = '') {
       h('div', { class: 'row' },
         h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Reihen (Fächer übereinander)'), h('input', { class: 'in', type: 'number', min: 1, max: 14, value: rows, onchange: e => { rows = clamp(Math.round(num(e.target.value, 1)), 1, 14); resize(); build(); } })),
         h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Spalten (Fächer nebeneinander)'), h('input', { class: 'in', type: 'number', min: 1, max: 6, value: draft.cols, onchange: e => { draft.cols = clamp(Math.round(num(e.target.value, 1)), 1, 6); resize(); build(); } }))),
+      h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Notiz zum Regal (optional)'), h('textarea', { class: 'in', rows: 2, placeholder: 'z. B. Standort, Reihenfolge, was hier hin soll …', oninput: e => { draft.memo = e.target.value; } }, draft.memo || '')),
       h('h3', {}, 'Innenmaße der Fächer (cm)'),
       h('div', { class: 'row' },
         h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Alle: Breite'), h('input', { class: 'in', type: 'number', step: 0.5, value: bulk.w, oninput: e => { bulk.w = num(e.target.value); } })),
@@ -935,7 +1071,7 @@ function openAutoSort() {
   const summary = h('div', { class: 'hint' });
   const body = h('div', { class: 'bookform' });
 
-  const compute = () => autoSort(S.books, S.shelves, { order: opt.order, genreOrder: order, newFachPerGenre: opt.newFach, mode: 'spine', shelfIds: [...shelfIds] });
+  const compute = () => autoSort(physBooks(), S.shelves, { order: opt.order, genreOrder: order, newFachPerGenre: opt.newFach, mode: 'spine', shelfIds: [...shelfIds] });
   function build() {
     const res = compute();
     const placed = res.filter(r => r.shelfId).length, stack = res.length - placed;
@@ -1289,6 +1425,15 @@ async function importBackupText(text) {
 function statsCard() {
   const read = S.books.filter(b => b.read);
   const card = h('div', { class: 'card' }, h('h3', {}, '📊 Lesestatistik'));
+  {
+    const y = String(new Date().getFullYear());
+    const done = S.books.filter(b => b.read && (b.readDate || '').startsWith(y)).length;
+    const goal = S.settings.goal || 0;
+    card.append(h('div', { class: 'row' },
+      h('label', { class: 'field' }, h('span', { class: 'lbl' }, `Leseziel ${y} (Bücher)`),
+        h('input', { class: 'in', type: 'number', min: 0, max: 999, value: goal || '', placeholder: 'z. B. 24', onchange: async e => { S.settings.goal = Math.max(0, Math.round(num(e.target.value, 0))); await saveSettings(); render(); } }))),
+      ...(goal ? [h('div', { class: 'ybar' }, h('span', { class: 'bar' }, h('i', { style: { width: Math.min(100, done / goal * 100) + '%' } })), h('span', { class: 'small' }, `${done} / ${goal}${done >= goal ? ' 🎉' : ''}`))] : []));
+  }
   if (!read.length) { card.append(h('div', { class: 'muted small' }, 'Sobald Bücher als „Gelesen“ markiert sind, erscheint hier deine Statistik.')); return card; }
   const byYear = new Map();
   for (const b of read) {
@@ -1343,6 +1488,25 @@ function seriesCard() {
   return card;
 }
 
+function formatsCard() {
+  const eb = S.books.filter(b => b.ebook), au = S.books.filter(b => b.audio), dg = S.books.filter(isDigital);
+  const go = f => () => { S.statusFilter = f; S.listSort = 'title'; S.settings.view = 'books'; saveSettings(); render(); };
+  const card = h('div', { class: 'card' }, h('h3', {}, '📱🎧 E-Books & Hörbücher'));
+  if (!eb.length && !au.length && !dg.length) {
+    card.append(h('div', { class: 'muted small' }, 'Im Buch-Dialog unter „Formate“ lässt sich markieren, welches Buch es auch als E-Book (Kindle, Tolino …) oder Hörbuch gibt, oder nur digital.'));
+    return card;
+  }
+  const readers = new Map(); eb.forEach(b => { const r = (b.reader || 'ohne Angabe').trim(); readers.set(r, (readers.get(r) || 0) + 1); });
+  card.append(
+    h('div', { class: 'row wrap' },
+      h('button', { class: 'btn', onclick: go('ebook') }, `📱 E-Book: ${eb.length}`),
+      h('button', { class: 'btn', onclick: go('audio') }, `🎧 Hörbuch: ${au.length}`),
+      h('button', { class: 'btn', onclick: go('digital') }, `Nur digital: ${dg.length}`)),
+    readers.size ? h('div', { class: 'muted small' }, 'Reader/Apps: ' + [...readers].map(([r, n]) => `${r} (${n})`).join(', ')) : null,
+    h('div', { class: 'muted small' }, 'Tippen zeigt die Liste.'));
+  return card;
+}
+
 function viewMore() {
   const root = h('div', { class: 'view' });
   const storage = h('div', { class: 'muted small' }, 'Speicher wird geprüft …');
@@ -1372,7 +1536,7 @@ function viewMore() {
     imp2.value = '';
   });
   root.append(
-    statsCard(), seriesCard(),
+    statsCard(), formatsCard(), seriesCard(),
     h('div', { class: 'card' },
       h('h3', {}, 'Bücherliste importieren'),
       h('p', { class: 'muted small' }, 'Fügt Bücher aus einer Listen-Datei (.json) hinzu, ohne vorhandene Daten zu ersetzen. Fehlende ISBNs, Seitenzahlen und Cover werden online gesucht (Internet nötig). Die Bücher landen auf dem Stapel.'),
