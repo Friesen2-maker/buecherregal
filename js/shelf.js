@@ -41,7 +41,6 @@ export function bookEl(b, ctx) {
   const bh = b.heightCm * ppc;
   const cls = ['book', m];
   if (ctx.selectedId === b.id) cls.push('sel');
-  if (b.lent?.to) cls.push('lent');
   const el = h('div', { class: cls.join(' '), style: { width: bw + 'px', height: bh + 'px' }, dataset: { id: b.id }, title: b.title });
   let url = null;
   let fit = 'fill';
@@ -55,9 +54,6 @@ export function bookEl(b, ctx) {
   } else {
     el.append(generated(b, m, bw, ctx));
   }
-  if (ctx.showDims) {
-    el.append(h('span', { class: 'dim-lbl' }, `${fmtCm(b.heightCm)} × ${fmtCm(isFace(m) ? b.widthCm : b.thicknessCm)}`));
-  }
   return el;
 }
 
@@ -65,8 +61,7 @@ export function bookEl(b, ctx) {
 export function renderRegal(shelf, fachBooks, ctx) {
   const ppc = ctx.ppc;
   const cols = Math.max(1, shelf.cols || 1);
-  const stair = shelf.faecher.some(f => f.void);
-  const frame = h('div', { class: `regal theme-${shelf.theme || 'white'}${stair ? ' stair' : ''}`, dataset: { shelf: shelf.id } });
+  const frame = h('div', { class: `regal theme-${shelf.theme || 'white'}`, dataset: { shelf: shelf.id } });
   {
     const all = fachBooks.flat();
     frame.append(h('div', { class: 'regal-name' }, `${shelf.name} · ${all.length} Bücher, ${all.filter(b => b.read).length} gelesen`));
@@ -76,15 +71,10 @@ export function renderRegal(shelf, fachBooks, ctx) {
     const row = h('div', { class: 'regal-row' });
     for (let i = start; i < Math.min(start + cols, shelf.faecher.length); i++) {
       const f = shelf.faecher[i];
-      if (f.void) {
-        row.append(h('div', { class: 'fach void', style: { width: f.w * ppc + 'px' } }, h('div', { style: { height: f.h * ppc + 17 + 'px' } })));
-        continue;
-      }
       const list = fachBooks[i] || [];
       const used = fachUsed(list, ctx.capMode || ctx.mode);
       const fach = h('div', { class: 'fach', dataset: { shelf: shelf.id, fach: i }, style: { width: f.w * ppc + 'px' } });
-      const inside = h('div', { class: 'fach-in' + (ctx.showDims ? ' ruler' : ''), style: { height: f.h * ppc + 'px', '--ppc5': ppc * 5 + 'px' } });
-      if (ctx.showDims) for (let cm = 5; cm < f.h; cm += 5) inside.append(h('span', { class: 'ruler-t', style: { bottom: cm * ppc + 'px' } }, cm));
+      const inside = h('div', { class: 'fach-in', style: { height: f.h * ppc + 'px' } });
       let gapDone = false;
       const addGap = () => { if (!gapDone) { gapDone = true; inside.append(h('div', { class: 'fach-gap' })); } };
       list.forEach(b => {
