@@ -1,5 +1,5 @@
 // ISBN-Scanner über die Kamera (Chrome auf Android: BarcodeDetector)
-import { h } from './util.js';
+import { h, normalizeIsbn } from './util.js';
 
 export function scannerSupported() {
   return 'BarcodeDetector' in window && !!navigator.mediaDevices?.getUserMedia;
@@ -34,19 +34,38 @@ export async function scanBarcode() {
       resolve(value);
     }
 
+    const status = h('div', { class: 'scan-status' }, '');
+    const confirmBox = h('div', { class: 'scan-confirm', style: { display: 'none' } });
+    overlay.append(status, confirmBox);
+    let last = '', same = 0, paused = false;
+
+    function ask(code) {
+      paused = true;
+      navigator.vibrate?.(40);
+      confirmBox.style.display = 'flex';
+      confirmBox.replaceChildren(
+        h('div', {}, 'Erkannt: ISBN ', h('b', {}, code)),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn primary', onclick: () => finish(code) }, 'Übernehmen'),
+          h('button', { class: 'btn', onclick: () => { confirmBox.style.display = 'none'; last = ''; same = 0; status.textContent = ''; paused = false; tick(); } }, 'Weiter scannen')));
+    }
+
     video.play().catch(() => {});
     const tick = async () => {
-      if (stopped) return;
+      if (stopped || paused) return;
       try {
         if (video.readyState >= 2) {
           const codes = await detector.detect(video);
-          for (const c of codes) {
-            const v = String(c.rawValue || '');
-            if (/^97[89]\d{10}$/.test(v)) { navigator.vibrate?.(60); finish(v); return; }
-          }
+          // nur gültige ISBN-13 (978/979, Prüfsumme stimmt) – Preis- und Handelscodes werden ignoriert
+          const hit = codes.map(c => String(c.rawValue || '')).find(v => /^97[89]\d{10}$/.test(v) && normalizeIsbn(v) === v);
+          if (hit) {
+            same = hit === last ? same + 1 : 1; last = hit;
+            status.textContent = `Lese ${hit} … (${Math.min(same, 4)}/4)`;
+            if (same >= 4) { ask(hit); return; } // gleicher Code in 4 Bildern hintereinander
+          } else { same = 0; last = ''; status.textContent = ''; }
         }
       } catch { /* einzelne Fehlversuche ignorieren */ }
-      setTimeout(tick, 180);
+      setTimeout(tick, 220);
     };
     tick();
   });

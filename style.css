@@ -201,3 +201,6 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
 .wish-thumb { width: 54px; height: 76px; object-fit: cover; border-radius: 4px; flex: none; background: #0003; display: flex; align-items: center; justify-content: center; font-size: 26px; }
 .wish-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .wish-photo { max-width: 100%; max-height: 220px; border-radius: 8px; display: block; margin: 0 auto 8px; }
+
+.scan-status { position: absolute; left: 0; right: 0; bottom: 110px; text-align: center; color: #fff; font-size: 14px; text-shadow: 0 1px 4px #000; z-index: 3; }
+.scan-confirm { position: absolute; left: 12px; right: 12px; bottom: 24px; background: #000d; color: #fff; padding: 14px; border-radius: 12px; flex-direction: column; gap: 10px; align-items: center; z-index: 4; }
