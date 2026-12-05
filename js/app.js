@@ -18,6 +18,7 @@ const S = {
   urls: new Map(),
   settings: { mode: 'spine', ppc: null, view: 'regal', shelfId: null, lastBackup: 0, genreOrder: [], sortOrder: 'author', newFach: true },
   sortMode: false,
+  wishes: [],
   selected: null,
   query: '',
   genreFilter: '',
@@ -182,8 +183,8 @@ function render() {
   main.replaceChildren();
   const v = S.settings.view;
   $('#ver').textContent = 'v' + VERSION;
-  $('#title').textContent = { regal: 'Mein Bücherregal', books: 'Bücher', regale: 'Regale', more: 'Mehr' }[v];
-  main.append(v === 'regal' ? viewRegal() : v === 'books' ? viewBooks() : v === 'regale' ? viewShelves() : viewMore());
+  $('#title').textContent = { regal: 'Mein Bücherregal', books: 'Bücher', regale: 'Regale', wish: 'Wunschzettel', more: 'Mehr' }[v];
+  main.append(v === 'regal' ? viewRegal() : v === 'books' ? viewBooks() : v === 'regale' ? viewShelves() : v === 'wish' ? viewWish() : viewMore());
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   main.scrollTop = prevScroll;
   const wall = main.querySelector('.wall');
@@ -897,10 +898,155 @@ async function importBookList(text) {
   return { added, skipped, resolved };
 }
 
+// ---------------------------------------------------------------- Wunschzettel
+const saveWishes = () => db.put('meta', { key: 'wishes', value: S.wishes });
+const wishLinks = w => {
+  const q = encodeURIComponent([w.title, w.authors].filter(Boolean).join(' '));
+  const isbn = normalizeIsbn(w.isbn);
+  return {
+    thalia: isbn ? thaliaUrl(isbn) : 'https://www.thalia.de/suche?sq=' + q,
+    amazon: isbn ? amazonUrl(isbn) : 'https://www.amazon.de/s?k=' + q,
+  };
+};
+
+async function shrinkImage(file, max = 900) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => createImageBitmap(file));
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.82));
+  return { blob, w: c.width, h: c.height, bmp };
+}
+
+async function isbnFromImage(bmp) {
+  if (!('BarcodeDetector' in window)) return '';
+  try {
+    const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a'] });
+    for (const r of await det.detect(bmp)) { const i = normalizeIsbn(r.rawValue); if (i) return i; }
+  } catch { /* nicht lesbar */ }
+  return '';
+}
+
+function newWish() { return { id: uid(), title: '', authors: '', isbn: '', note: '', coverUrl: '', added: Date.now() }; }
+
+function openWishAdd() {
+  const s = sheet({
+    title: 'Zum Wunschzettel',
+    body: h('div', { class: 'col' },
+      h('button', { class: 'btn big primary', onclick: async () => {
+        s.close();
+        if (!scannerSupported()) { toast('Live-Scanner nicht verfügbar – bitte Foto oder Eingabe nutzen.'); return; }
+        try { const c = await scanBarcode(); if (c) wishEdit({ ...newWish(), isbn: c }, true, true); } catch (e) { toast('Kamera nicht verfügbar: ' + (e.message || e)); }
+      } }, '📷 ISBN scannen'),
+      h('button', { class: 'btn big', onclick: async () => {
+        s.close();
+        const f = await pickFile(true);
+        if (!f) return;
+        const img = await shrinkImage(f, 1600);
+        const isbn = await isbnFromImage(img.bmp);
+        const small = await shrinkImage(f, 900);
+        const w = newWish();
+        await setPhoto(w.id, 'wish', small.blob, small.w, small.h);
+        if (isbn) { w.isbn = isbn; toast('ISBN im Foto erkannt: ' + isbn); } else toast('Keine ISBN im Foto erkannt – bitte Titel eintippen (das Foto bleibt als Merkhilfe).', 4500);
+        wishEdit(w, true, !!isbn);
+      } }, '📸 Titel/ISBN fotografieren'),
+      h('button', { class: 'btn big', onclick: () => { s.close(); wishEdit(newWish(), true, false); } }, '✍ Titel oder ISBN eintippen')),
+  });
+}
+
+function wishEdit(w, isNew, autoLookup) {
+  const d = { ...w };
+  const status = h('div', { class: 'muted small' });
+  let body;
+  const field = (label, ...ctrl) => h('label', { class: 'field' }, h('span', { class: 'lbl' }, label), ...ctrl);
+  async function lookup() {
+    const isbn = normalizeIsbn(d.isbn);
+    if (!isbn) { status.textContent = 'ISBN ungültig.'; return; }
+    d.isbn = isbn; status.textContent = 'Suche …';
+    const info = await lookupIsbn(isbn);
+    status.textContent = info.title ? 'Gefunden über ' + info.source + '.' : 'Keine Daten gefunden (offline?). Titel bitte eintippen.';
+    if (!d.title) d.title = info.title;
+    if (!d.authors) d.authors = info.authors;
+    if (info.coverUrl) d.coverUrl = info.coverUrl;
+    build();
+  }
+  const inp = (key, ph, extra = {}) => h('input', { class: 'in', placeholder: ph, value: d[key] || '', oninput: e => { d[key] = e.target.value; }, ...extra });
+  function build() {
+    const links = wishLinks(d);
+    const dup = normalizeIsbn(d.isbn) && S.books.find(b => b.isbn === normalizeIsbn(d.isbn));
+    const photo = photoUrl(d.id, 'wish');
+    setChildren(body,
+      dup ? h('div', { class: 'banner' }, h('span', {}, `Achtung: „${dup.title}“ steht schon in deiner Sammlung.`)) : null,
+      photo ? h('img', { class: 'wish-photo', src: photo }) : (d.coverUrl ? h('img', { class: 'wish-photo', src: d.coverUrl }) : null),
+      field('Titel', inp('title', 'Titel')),
+      field('Autor:in', inp('authors', 'Vorname Nachname')),
+      field('ISBN', h('div', { class: 'row' }, inp('isbn', 'ISBN (optional)', { inputmode: 'numeric' }), h('button', { class: 'btn', onclick: lookup }, 'Suchen'))),
+      status,
+      field('Notiz', h('textarea', { class: 'in', rows: 2, oninput: e => { d.note = e.target.value; } }, d.note || '')),
+      h('div', { class: 'row wrap' },
+        h('a', { class: 'btn', href: links.thalia, target: '_blank', rel: 'noopener' }, 'Bei Thalia suchen'),
+        h('a', { class: 'btn', href: links.amazon, target: '_blank', rel: 'noopener' }, 'Bei Amazon suchen')),
+      isNew ? null : h('div', { class: 'row wrap' },
+        h('button', { class: 'btn', onclick: async () => { await buyWish(d); sh.close(); } }, '✓ Gekauft – ins Regal (Stapel)'),
+        h('button', { class: 'btn danger', onclick: async () => {
+          if (!(await confirmDlg(`„${d.title || 'Eintrag'}“ vom Wunschzettel löschen?`, 'Löschen', true))) return;
+          S.wishes = S.wishes.filter(x => x.id !== d.id); await removePhoto(d.id, 'wish'); await saveWishes(); sh.close(); render();
+        } }, 'Löschen')));
+  }
+  body = h('div', { class: 'bookform' });
+  const sh = sheet({
+    title: isNew ? 'Neuer Wunsch' : 'Wunsch bearbeiten', body, wide: true,
+    onClose: async () => { if (isNew && !S.wishes.find(x => x.id === d.id)) await removePhoto(d.id, 'wish'); },
+    actions: [
+      { label: 'Abbrechen', onclick: c => c(true) },
+      { label: 'Speichern', kind: 'primary', onclick: async c => {
+        if (!d.title && !d.isbn) { toast('Bitte Titel oder ISBN angeben.'); return; }
+        const i = S.wishes.findIndex(x => x.id === d.id);
+        if (i >= 0) S.wishes[i] = d; else S.wishes.unshift(d);
+        await saveWishes(); c(); render();
+      } },
+    ],
+  });
+  build();
+  if (autoLookup && d.isbn) lookup();
+}
+
+async function buyWish(w) {
+  const b = newBook();
+  Object.assign(b, { title: w.title, authors: w.authors, isbn: normalizeIsbn(w.isbn) || '', coverUrl: w.coverUrl || '', notes: w.note || '' });
+  if (b.isbn && (!b.title || !b.authors)) { try { const i = await lookupIsbn(b.isbn); b.title ||= i.title; b.authors ||= i.authors; b.pages = i.pages || 0; if (b.pages) b.thicknessCm = estThickness(b.pages); } catch { /* offline */ } }
+  b.order = S.books.length;
+  S.books.push(b); await saveBook(b);
+  S.wishes = S.wishes.filter(x => x.id !== w.id);
+  await removePhoto(w.id, 'wish'); await saveWishes();
+  toast('Ins Regal übernommen (liegt auf dem Stapel).'); render();
+}
+
+function viewWish() {
+  const root = h('div', { class: 'view' });
+  root.append(h('div', { class: 'muted small' }, `${S.wishes.length} Wünsche. Tippe einen Eintrag an, um ihn bei Thalia/Amazon zu suchen oder als gekauft zu markieren.`));
+  if (!S.wishes.length) root.append(h('div', { class: 'hint' }, 'Der Wunschzettel ist leer. Tippe auf „+“ und scanne oder fotografiere die ISBN oder tippe den Titel ein.'));
+  S.wishes.forEach(w => {
+    const links = wishLinks(w);
+    const img = photoUrl(w.id, 'wish') || w.coverUrl;
+    root.append(h('div', { class: 'card wish', onclick: () => wishEdit(w, false, false) },
+      img ? h('img', { class: 'wish-thumb', src: img, alt: '' }) : h('div', { class: 'wish-thumb ph' }, '📖'),
+      h('div', { class: 'wish-main' },
+        h('b', {}, w.title || '(ohne Titel)'),
+        h('div', { class: 'muted small' }, [w.authors, w.isbn].filter(Boolean).join(' · ')),
+        h('div', { class: 'row wrap' },
+          h('a', { class: 'btn small', href: links.thalia, target: '_blank', rel: 'noopener', onclick: e => e.stopPropagation() }, 'Thalia'),
+          h('a', { class: 'btn small', href: links.amazon, target: '_blank', rel: 'noopener', onclick: e => e.stopPropagation() }, 'Amazon')))));
+  });
+  root.append(h('button', { class: 'fab', 'aria-label': 'Wunsch hinzufügen', onclick: openWishAdd }, '+'));
+  return root;
+}
+
 // ---------------------------------------------------------------- Backup / Mehr
 async function buildBackupBlob() {
   const photos = await db.all('photos');
-  const parts = [`{"version":1,"app":"buecherregal","exportedAt":${Date.now()},"settings":${JSON.stringify(S.settings)},"shelves":${JSON.stringify(S.shelves)},"books":${JSON.stringify(S.books)},"photos":[`];
+  const parts = [`{"version":1,"app":"buecherregal","exportedAt":${Date.now()},"settings":${JSON.stringify(S.settings)},"shelves":${JSON.stringify(S.shelves)},"books":${JSON.stringify(S.books)},"wishes":${JSON.stringify(S.wishes)},"photos":[`];
   let first = true;
   for (const p of photos) {
     const data = await blobToDataURL(p.blob);
@@ -938,6 +1084,8 @@ async function importBackupText(text) {
   S.urls.clear();
   S.photos = new Map(photos.map(p => [p.key, p.blob]));
   S.books = j.books;
+  S.wishes = Array.isArray(j.wishes) ? j.wishes : [];
+  await saveWishes();
   S.shelves = j.shelves.sort((a, b) => (a.pos || 0) - (b.pos || 0));
   S.settings = { ...S.settings, ...(j.settings || {}), view: 'regal' };
   if (!shelfById(S.settings.shelfId) && S.settings.shelfId !== 'all') S.settings.shelfId = S.shelves[0]?.id;
@@ -1008,8 +1156,9 @@ function viewMore() {
 
 // ---------------------------------------------------------------- Start
 async function init() {
-  const [books, shelves, photos, meta] = await Promise.all([db.all('books'), db.all('shelves'), db.all('photos'), db.get('meta', 'settings')]);
+  const [books, shelves, photos, meta, wmeta] = await Promise.all([db.all('books'), db.all('shelves'), db.all('photos'), db.get('meta', 'settings'), db.get('meta', 'wishes')]);
   S.books = books;
+  S.wishes = wmeta?.value || [];
   S.shelves = shelves.sort((a, b) => (a.pos || 0) - (b.pos || 0));
   photos.forEach(p => S.photos.set(p.key, p.blob));
   S.settings = { ...S.settings, ...(meta?.value || {}) };
