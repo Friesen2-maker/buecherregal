@@ -75,11 +75,15 @@ export function renderRegal(shelf, fachBooks, ctx) {
       const used = fachUsed(list, ctx.capMode || ctx.mode);
       const fach = h('div', { class: 'fach', dataset: { shelf: shelf.id, fach: i }, style: { width: f.w * ppc + 'px' } });
       const inside = h('div', { class: 'fach-in', style: { height: f.h * ppc + 'px' } });
+      let gapDone = false;
+      const addGap = () => { if (!gapDone) { gapDone = true; inside.append(h('div', { class: 'fach-gap' })); } };
       list.forEach(b => {
         const el = bookEl(b, ctx);
         if (b.heightCm > f.h + 0.01) el.classList.add('toohigh');
+        if (b.anchor === 'r') addGap();
         inside.append(el);
       });
+      if (list.some(b => b.anchor === 'r')) { /* Lücke steht vor dem ersten rechten Buch */ } else if (ctx.sortMode) addGap();
       if (!list.length && ctx.sortMode) inside.append(h('div', { class: 'fach-empty' }, 'hier ablegen'));
       const over = used > f.w + 0.01;
       fach.append(inside, h('div', { class: 'board' + (over ? ' over' : '') },

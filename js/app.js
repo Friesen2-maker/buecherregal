@@ -118,7 +118,7 @@ const saveShelf = s => db.put('shelves', s);
 function fachLists(shelf) {
   const lists = shelf.faecher.map(() => []);
   S.books.forEach(b => { if (b.shelfId === shelf.id && lists[b.fach]) lists[b.fach].push(b); });
-  lists.forEach(l => l.sort(byOrder));
+  lists.forEach(l => l.sort(byOrder).sort((x, y) => (x.anchor === 'r') - (y.anchor === 'r')));
   return lists;
 }
 const shelfById = id => S.shelves.find(s => s.id === id);
@@ -128,7 +128,7 @@ function locationLabel(b) {
   return s ? `${s.name} · Fach ${b.fach + 1}` : 'Stapel (noch kein Platz)';
 }
 
-async function placeBook(id, shelfId, fach, index) {
+async function placeBook(id, shelfId, fach, index, anchor) {
   const b = S.books.find(x => x.id === id);
   if (!b) return;
   const old = b.shelfId ? { shelfId: b.shelfId, fach: b.fach } : null;
@@ -142,6 +142,9 @@ async function placeBook(id, shelfId, fach, index) {
     const idx = index == null ? list.length : clamp(index, 0, list.length);
     list.splice(idx, 0, b);
     b.shelfId = shelfId; b.fach = fach;
+    const side = anchor || (index == null ? (list.length > 1 && list[list.length - 2].anchor === 'r' ? 'r' : 'l') : 'l');
+    if (side === 'r') b.anchor = 'r'; else delete b.anchor;
+    list.sort((x, y) => (x.anchor === 'r') - (y.anchor === 'r')); // stabil: links vor rechts
     list.forEach((x, i) => { if (x.order !== i || x === b) { x.order = i; changed.add(x); } });
   }
   await db.putMany('books', [...changed]);
@@ -153,7 +156,7 @@ async function applyPlacements(upd) {
   upd.forEach(u => {
     const b = byId.get(u.id);
     if (!b) return;
-    b.shelfId = u.shelfId; b.fach = u.fach; b.order = u.order;
+    b.shelfId = u.shelfId; b.fach = u.fach; b.order = u.order; delete b.anchor;
     changed.push(b);
   });
   await db.putMany('books', changed);
@@ -329,15 +332,25 @@ function enableDrag(wall, stackBox) {
       if (d < bd) { bd = d; best = { f, r }; }
     });
     if (!best) return null;
-    const books = [...best.f.querySelectorAll('.book')].filter(b => b.dataset.id !== drag.id);
-    let index = 0;
-    books.forEach(b => { const br = b.getBoundingClientRect(); if (br.left + br.width / 2 < x) index++; });
-    let lx;
-    if (!books.length) lx = best.r.left + 4;
-    else if (index < books.length) lx = books[index].getBoundingClientRect().left;
-    else lx = books[books.length - 1].getBoundingClientRect().right;
+    const els = [...best.f.querySelectorAll('.book')].filter(b => b.dataset.id !== drag.id);
+    const isR = el => S.books.find(x => x.id === el.dataset.id)?.anchor === 'r';
+    const L = els.filter(e => !isR(e)), Rr = els.filter(isR);
+    const rect = e => e.getBoundingClientRect();
+    const cnt = (arr) => arr.filter(e => { const br = rect(e); return br.left + br.width / 2 < x; }).length;
+    const leftEnd = L.length ? rect(L[L.length - 1]).right : best.r.left;
+    const rightStart = Rr.length ? rect(Rr[0]).left : best.r.right;
+    const anchor = x < (leftEnd + rightStart) / 2 ? 'l' : 'r';
+    let index, lx;
+    if (anchor === 'l') {
+      index = cnt(L);
+      lx = index < L.length ? rect(L[index]).left : leftEnd;
+    } else {
+      const k = cnt(Rr);
+      index = L.length + k;
+      lx = k < Rr.length ? rect(Rr[k]).left : (Rr.length ? rect(Rr[Rr.length - 1]).right : best.r.right - 4);
+    }
     lx = Math.max(best.r.left, Math.min(best.r.right, lx));
-    return { shelf: best.f.dataset.shelf, fach: +best.f.dataset.fach, index, lx, top: best.r.top, h: best.r.height, inEl: best.f.querySelector('.fach-in') };
+    return { shelf: best.f.dataset.shelf, fach: +best.f.dataset.fach, index, anchor, lx, top: best.r.top, h: best.r.height, inEl: best.f.querySelector('.fach-in') };
   }
   function target() {
     const t = computeTarget(drag.x, drag.y);
@@ -372,7 +385,7 @@ function enableDrag(wall, stackBox) {
     const t = d.tgt;
     endDrag(d);
     if (t && t.stack) { await placeBook(d.id, null, null); }
-    else if (t) { await placeBook(d.id, t.shelf, t.fach, t.index); }
+    else if (t) { await placeBook(d.id, t.shelf, t.fach, t.index, t.anchor); }
     else return;
     S.selected = null; render();
   }
@@ -407,7 +420,7 @@ async function onShelfClick(ev) {
     const after = ev.clientX > rect.left + rect.width / 2;
     const list = S.books.filter(b => b.shelfId === target.shelfId && b.fach === target.fach && b.id !== S.selected).sort(byOrder);
     const idx = list.findIndex(b => b.id === target.id);
-    await placeBook(S.selected, target.shelfId, target.fach, idx + (after ? 1 : 0));
+    await placeBook(S.selected, target.shelfId, target.fach, idx + (after ? 1 : 0), target.anchor === 'r' ? 'r' : 'l');
     S.selected = null; render();
   } else if (fachEl && S.selected) {
     await placeBook(S.selected, fachEl.dataset.shelf, +fachEl.dataset.fach, null);
