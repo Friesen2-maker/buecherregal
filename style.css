@@ -206,3 +206,15 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
 .scan-confirm { position: absolute; left: 12px; right: 12px; bottom: 24px; background: #000d; color: #fff; padding: 14px; border-radius: 12px; flex-direction: column; gap: 10px; align-items: center; z-index: 4; }
 
 .ocr-text { white-space: pre-wrap; font-size: 11px; max-height: 160px; overflow: auto; background: #0004; padding: 8px; border-radius: 6px; }
+
+.intro-ov { position: fixed; inset: 0; z-index: 1000; background: #0b0d14; display: flex; align-items: center; justify-content: center; transition: opacity .3s; }
+.intro-ov.out { opacity: 0; }
+.intro-ov canvas { width: min(92vw, 560px); height: auto; aspect-ratio: 560 / 340; }
+.theme-white.stair .fach:not(.void) { background: #f3f1ed; }
+.theme-grey.stair .fach:not(.void) { background: #b4b4b0; }
+.theme-wood.stair .fach:not(.void) { background: #c59a64; }
+.theme-black.stair .fach:not(.void) { background: #2b2b2b; }
+.regal.stair { background: none !important; box-shadow: none; padding: 0; }
+.stair .regal-row { background: none !important; gap: 0; }
+.stair .fach:not(.void) { padding: 6px; box-shadow: 0 8px 16px #0000005c; }
+.fach.void { visibility: hidden; pointer-events: none; }

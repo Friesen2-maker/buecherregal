@@ -1,6 +1,6 @@
 {
-  "name": "Bücherregal",
-  "short_name": "Bücherregal",
+  "name": "CLYDS Bücherregal",
+  "short_name": "CLYDS Regal",
   "description": "Virtuelles Bücherregal mit ISBN-Scan, Rücken-, Farbschnitt- und Cover-Fotos",
   "lang": "de",
   "start_url": "./",

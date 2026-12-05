@@ -6,6 +6,7 @@ import { toast, toastKeep, sheet, confirmDlg } from './ui.js';
 import { lookupIsbn, fetchCoverBlob, searchBook } from './meta.js';
 import { scanBarcode, scannerSupported } from './scan.js';
 import { readIsbnsFromPhoto } from './ocr.js';
+import { playIntro } from './intro.js';
 import { openCropper } from './crop.js';
 import { renderRegal, MODES, footprint, fachUsed, defaultColor } from './shelf.js';
 import { autoSort } from './sort.js';
@@ -37,11 +38,44 @@ const SIDES = [['spine', 'Rücken'], ['edge', 'Farbschnitt'], ['cover', 'Cover']
 const GENRE_HINTS = ['Cozy / Romcom', 'New Adult', 'Contemporary', 'Dark Romance', 'Romantic Suspense', 'Fantasy', 'Thriller', 'Sonstiges'];
 
 // Regal-Vorlagen. Maße sind Innenmaße der Fächer; geschätzt bzw. nach Herstellerangaben – bitte nachmessen.
+// Treppe: Spalte 1 hat n Fächer, Spalte 2 n-1, … (Zeilen von oben; Platzhalter rechts oben)
+function stairFaecher(n, w, h) {
+  const out = [];
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) out.push({ w, h, ...(c > r ? { void: true } : {}) });
+  return out;
+}
+// Link (z. B. POCO) → Name und Außenmaße B×H×T aus der Adresse; kein Seitenabruf (Shops sperren das)
+function parseShopLink(url) {
+  let u; try { u = new URL(url.trim()); } catch { return null; }
+  const slug = decodeURIComponent(u.pathname).split('/').filter(Boolean).pop() || '';
+  const m = slug.match(/(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)\s*cm/i);
+  if (!m) return { name: '', stair: /stufen|treppe/i.test(slug), dims: null, host: u.hostname };
+  const nums = m.slice(1, 4).map(x => parseFloat(x.replace(',', '.')));
+  const name = slug.slice(0, m.index).replace(/-+$/, '').replace(/-ca$/i, '').replace(/-b-h-t$/i, '').replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+  return { name: name.replace(/^./, c => c.toUpperCase()), stair: /stufen|treppe/i.test(slug), dims: { b: nums[0], h: nums[1], t: nums[2] }, host: u.hostname };
+}
+function shelfFromLink(url) {
+  const p = parseShopLink(url);
+  if (!p || !p.dims) return null;
+  const { b, h: hh } = p.dims;
+  const wall = 3.5; // Brett-/Wandstärken je Fach grob abgezogen
+  const n = p.stair ? 3 : 1;
+  const w = Math.round(((b / n) - wall) * 2) / 2, hi = Math.round(((hh / n) - wall) * 2) / 2;
+  const preset = p.stair
+    ? { name: p.name || 'Stufenregal', theme: /schwarz/i.test(p.name) ? 'black' : 'white', cols: n, faecher: stairFaecher(n, w, hi) }
+    : { name: p.name || 'Regal', theme: 'white', cols: 1, faecher: [{ w: Math.round((b - 4) * 2) / 2, h: Math.round((hh - 4) * 2) / 2 }] };
+  const note = `Aus dem Link gelesen: ${p.name || 'Regal'}, außen ${b}×${hh}×${p.dims.t} cm (B×H×T). ` + (p.stair
+    ? `Treppenform mit 3 Stufen angenommen – Fachgröße ${w}×${hi} cm ist aus den Außenmaßen berechnet. `
+    : 'Anzahl und Anordnung der Fächer stehen nicht im Link – ein einzelnes Fach als Start, bitte anpassen. ') + 'Bitte nachmessen.';
+  return { preset: { ...preset, name: preset.name + ' (Link)' }, note };
+}
+
 const PRESETS = [
   { name: 'Wandregal weiß, 4 Fächer (geschätzt)', theme: 'white', cols: 1, faecher: Array.from({ length: 4 }, () => ({ w: 38, h: 24 })), note: 'Maße aus deinem Foto geschätzt – bitte nachmessen.' },
   { name: 'Wandregal grau Betonoptik, 4 Fächer (geschätzt)', theme: 'grey', cols: 1, faecher: Array.from({ length: 4 }, () => ({ w: 38, h: 24 })), note: 'Maße aus deinem Foto geschätzt – bitte nachmessen.' },
   { name: 'IKEA BILLY 80×202 cm (6 Fächer)', theme: 'white', cols: 1, faecher: Array.from({ length: 6 }, () => ({ w: 76, h: 30 })), note: 'Außenmaße laut IKEA: 80×28×202 cm. Innenbreite und Fachhöhe sind geschätzt (Böden sind versetzbar) – bitte nachmessen.' },
   { name: 'IKEA KALLAX 77×77 cm (2×2 Fächer)', theme: 'white', cols: 2, faecher: Array.from({ length: 4 }, () => ({ w: 33, h: 33 })), note: 'Fachgröße 33×33 cm laut IKEA.' },
+  { name: 'Stufenregal Max Step weiß 106×107×33 (POCO, 6 Fächer)', theme: 'white', cols: 3, faecher: stairFaecher(3, 31, 31), note: 'Treppenform: 3 Fächer links, 2 in der Mitte, 1 rechts. Fachgröße aus der POCO-Angabe „Boxen bis ca. 31 cm“ – bitte nachmessen.' },
   { name: 'Leeres Regal (Maße selbst eintragen)', theme: 'white', cols: 1, faecher: Array.from({ length: 3 }, () => ({ w: 60, h: 28 })), note: '' },
 ];
 const THEMES = { white: 'Weiß', grey: 'Grau / Beton', wood: 'Holz', black: 'Schwarz' };
@@ -184,7 +218,7 @@ function render() {
   main.replaceChildren();
   const v = S.settings.view;
   $('#ver').textContent = 'v' + VERSION;
-  $('#title').textContent = { regal: 'Mein Bücherregal', books: 'Bücher', regale: 'Regale', wish: 'Wunschzettel', more: 'Mehr' }[v];
+  $('#title').textContent = { regal: 'CLYDS Bücherregal', books: 'Bücher', regale: 'Regale', wish: 'Wunschzettel', more: 'Mehr' }[v];
   main.append(v === 'regal' ? viewRegal() : v === 'books' ? viewBooks() : v === 'regale' ? viewShelves() : v === 'wish' ? viewWish() : viewMore());
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   main.scrollTop = prevScroll;
@@ -328,7 +362,7 @@ function enableDrag(wall, stackBox) {
     const sb = stackBox.getBoundingClientRect();
     if (x >= sb.left && x <= sb.right && y >= sb.top && y <= sb.bottom) return { stack: true };
     let best = null, bd = 70;
-    wall.querySelectorAll('.fach').forEach(f => {
+    wall.querySelectorAll('.fach:not(.void)').forEach(f => {
       const r = (f.querySelector('.fach-in') || f).getBoundingClientRect();
       const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
       const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
@@ -719,8 +753,8 @@ function viewShelves() {
   S.shelves.forEach((sh, i) => {
     const n = S.books.filter(b => b.shelfId === sh.id).length;
     root.append(h('div', { class: 'card' },
-      h('div', { class: 'card-t' }, h('b', {}, sh.name), h('span', { class: 'muted small' }, `${sh.faecher.length} Fächer${sh.cols > 1 ? ` (${sh.cols} Spalten)` : ''} · ${THEMES[sh.theme] || ''} · ${n} Bücher`)),
-      h('div', { class: 'muted small' }, sh.faecher.slice(0, 3).map(f => `${fmtCm(f.w)}×${fmtCm(f.h)} cm`).join(', ') + (sh.faecher.length > 3 ? ' …' : '')),
+      h('div', { class: 'card-t' }, h('b', {}, sh.name), h('span', { class: 'muted small' }, `${sh.faecher.filter(f => !f.void).length} Fächer${sh.cols > 1 ? ` (${sh.cols} Spalten)` : ''} ${sh.depth ? ` · Tiefe ${fmtCm(sh.depth)} cm` : ''} · ${THEMES[sh.theme] || ''} · ${n} Bücher`)),
+      h('div', { class: 'muted small' }, sh.faecher.filter(f => !f.void).slice(0, 3).map(f => `${fmtCm(f.w)}×${fmtCm(f.h)} cm`).join(', ') + (sh.faecher.filter(f => !f.void).length > 3 ? ' …' : '')),
       h('div', { class: 'row wrap' },
         h('button', { class: 'btn small', onclick: () => shelfSheet(structuredClone(sh), false) }, 'Bearbeiten'),
         h('button', { class: 'btn small', disabled: i === 0, onclick: () => moveShelf(i, -1) }, '↑'),
@@ -739,11 +773,55 @@ async function moveShelf(i, d) {
   render();
 }
 
+// Regal-Baukasten: Außenmaße + Reihen/Spalten + Materialstärke -> Innenmaße je Fach
+function openBuilder() {
+  const v = { b: 80, h: 120, t: 30, rows: 4, cols: 1, mat: 1.8 };
+  const out = h('div', { class: 'hint' });
+  const inner = () => ({
+    w: Math.floor(((v.b - (v.cols + 1) * v.mat) / v.cols) * 2) / 2,
+    h: Math.floor(((v.h - (v.rows + 1) * v.mat) / v.rows) * 2) / 2,
+  });
+  const upd = () => { const i = inner(); out.textContent = i.w > 4 && i.h > 4 ? `Ergibt ${v.rows * v.cols} Fächer mit je ca. ${i.w} × ${i.h} cm (B × H) innen, Tiefe ${v.t} cm.` : 'Maße passen nicht zusammen (Fächer zu klein).'; };
+  const fld = (lbl, key, step = 1) => h('label', { class: 'field' }, h('span', { class: 'lbl' }, lbl),
+    h('input', { class: 'in', type: 'number', step, min: 0, value: v[key], oninput: e => { v[key] = Math.max(0, num(e.target.value, v[key])); upd(); } }));
+  upd();
+  const s = sheet({
+    title: 'Regal-Baukasten',
+    body: h('div', { class: 'bookform' },
+      h('div', { class: 'row' }, fld('Breite außen (cm)', 'b', 0.5), fld('Höhe außen (cm)', 'h', 0.5), fld('Tiefe (cm)', 't', 0.5)),
+      h('div', { class: 'row' }, fld('Reihen (übereinander)', 'rows'), fld('Spalten (nebeneinander)', 'cols'), fld('Materialstärke (cm)', 'mat', 0.1)),
+      out,
+      h('div', { class: 'muted small' }, 'Die Brettstärke wird je Fach abgezogen (Seitenwände und Böden). Danach lassen sich die Fächer einzeln anpassen.')),
+    actions: [
+      { label: 'Abbrechen', onclick: c => c(true) },
+      { label: 'Weiter', kind: 'primary', onclick: c => {
+        const rows = clamp(Math.round(v.rows) || 1, 1, 14), cols = clamp(Math.round(v.cols) || 1, 1, 6);
+        v.rows = rows; v.cols = cols;
+        const i = inner();
+        if (!(i.w > 4 && i.h > 4)) { toast('Die Maße passen nicht zusammen.'); return; }
+        c();
+        const d = newShelfFrom({ name: 'Eigenes Regal', theme: 'white', cols, faecher: Array.from({ length: rows * cols }, () => ({ w: i.w, h: i.h })) });
+        d.depth = v.t;
+        shelfSheet(d, true, `Außen ${v.b} × ${v.h} × ${v.t} cm, Brettstärke ${v.mat} cm – Innenmaße berechnet, bitte nachmessen.`);
+      } },
+    ],
+  });
+}
+
 function openPresetMenu() {
   const s = sheet({
     title: 'Regal hinzufügen',
     body: h('div', { class: 'col' },
       h('p', { class: 'muted small' }, 'Wähle eine Vorlage und passe die Maße danach an. Shops wie IKEA oder POCO bieten keine Schnittstelle für Produktdaten – deshalb sind die Maße Vorschläge, bitte nachmessen (Innenmaße zählen).'),
+      h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Link zu einem Regal (z. B. POCO) einfügen'),
+        h('input', { class: 'in', id: 'shelf-link', type: 'url', placeholder: 'https://www.poco.de/p/…' })),
+      h('button', { class: 'btn primary', onclick: () => {
+        const r = shelfFromLink($('#shelf-link').value);
+        if (!r) { toast('Im Link stehen keine Maße (z. B. „106x107x33cm“). Bitte eine Vorlage wählen.'); return; }
+        s.close(); shelfSheet(newShelfFrom(r.preset), true, r.note);
+      } }, 'Regal aus Link erstellen'),
+      h('button', { class: 'btn big', onclick: () => { s.close(); openBuilder(); } }, '🔧 Regal-Baukasten (Höhe, Breite, Tiefe, Reihen, Spalten)'),
+      h('h3', {}, 'Vorlagen'),
       PRESETS.map(p => h('button', { class: 'btn big', onclick: () => { s.close(); shelfSheet(newShelfFrom(p), true, p.note); } }, p.name))),
   });
 }
@@ -756,7 +834,7 @@ function shelfSheet(draft, isNew, note = '') {
   function resize() {
     const total = rows * draft.cols;
     const first = draft.faecher[0] || { w: 38, h: 24 };
-    while (draft.faecher.length < total) draft.faecher.push({ ...first });
+    while (draft.faecher.length < total) draft.faecher.push({ w: first.w, h: first.h });
     draft.faecher.length = total;
   }
   function build() {
@@ -778,7 +856,8 @@ function shelfSheet(draft, isNew, note = '') {
         h('input', { class: 'in', type: 'number', step: 0.5, value: f.w, 'aria-label': 'Breite', onchange: e => { f.w = num(e.target.value, f.w); } }),
         h('span', {}, '×'),
         h('input', { class: 'in', type: 'number', step: 0.5, value: f.h, 'aria-label': 'Höhe', onchange: e => { f.h = num(e.target.value, f.h); } }),
-        h('span', { class: 'muted small' }, 'cm (B × H)'))));
+        h('span', { class: 'muted small' }, 'cm (B × H)'),
+        h('label', { class: 'small' }, h('input', { type: 'checkbox', checked: !!f.void, onchange: e => { if (e.target.checked) f.void = true; else delete f.void; } }), ' kein Fach'))));
   }
   const actions = [
     ...(isNew ? [{ label: 'Abbrechen', onclick: c => c(true) }] : [{
@@ -1216,12 +1295,18 @@ function viewMore() {
           try { (await navigator.serviceWorker?.getRegistrations?.() || []).forEach(r => r.unregister()); (await caches.keys()).forEach(k => caches.delete(k)); } catch { /* egal */ }
           toast('Cache geleert – App wird neu geladen …'); setTimeout(() => location.reload(), 600);
         } }, '⟳ Update erzwingen')),
-      h('div', { class: 'muted small' }, `Bücherregal ${VERSION}. Buchdaten: Google Books / Open Library. Leseproben öffnen die Seite bei Thalia oder Amazon.`)));
+      h('div', { class: 'muted small' }, `CLYDS Bücherregal ${VERSION}. Buchdaten: Google Books / Open Library. Leseproben öffnen die Seite bei Thalia oder Amazon.`)));
   return root;
 }
 
 // ---------------------------------------------------------------- Start
 async function init() {
+  try {
+    if (!sessionStorage.getItem('br-intro') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      sessionStorage.setItem('br-intro', '1');
+      playIntro('v' + VERSION);
+    }
+  } catch { /* ohne Intro weiter */ }
   const [books, shelves, photos, meta, wmeta] = await Promise.all([db.all('books'), db.all('shelves'), db.all('photos'), db.get('meta', 'settings'), db.get('meta', 'wishes')]);
   S.books = books;
   S.wishes = wmeta?.value || [];

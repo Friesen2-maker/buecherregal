@@ -1,9 +1,10 @@
 // Service Worker: App funktioniert offline. Strategie: erst Cache, im Hintergrund aktualisieren.
-const CACHE = 'buecherregal-v1.6.1';
+const CACHE = 'buecherregal-v1.8.0';
 const ASSETS = [
   './', './index.html', './style.css', './manifest.webmanifest',
   './js/app.js', './js/util.js', './js/db.js', './js/ui.js', './js/geom.js', './js/meta.js',
   './js/scan.js', './js/shelf.js', './js/sort.js', './js/crop.js', './js/version.js',
+  './js/intro.js',
   './icons/icon-192.png', './icons/icon-512.png',
 ];
 

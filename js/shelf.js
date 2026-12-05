@@ -61,7 +61,8 @@ export function bookEl(b, ctx) {
 export function renderRegal(shelf, fachBooks, ctx) {
   const ppc = ctx.ppc;
   const cols = Math.max(1, shelf.cols || 1);
-  const frame = h('div', { class: `regal theme-${shelf.theme || 'white'}`, dataset: { shelf: shelf.id } });
+  const stair = shelf.faecher.some(f => f.void);
+  const frame = h('div', { class: `regal theme-${shelf.theme || 'white'}${stair ? ' stair' : ''}`, dataset: { shelf: shelf.id } });
   {
     const all = fachBooks.flat();
     frame.append(h('div', { class: 'regal-name' }, `${shelf.name} · ${all.length} Bücher, ${all.filter(b => b.read).length} gelesen`));
@@ -71,6 +72,10 @@ export function renderRegal(shelf, fachBooks, ctx) {
     const row = h('div', { class: 'regal-row' });
     for (let i = start; i < Math.min(start + cols, shelf.faecher.length); i++) {
       const f = shelf.faecher[i];
+      if (f.void) {
+        row.append(h('div', { class: 'fach void', style: { width: f.w * ppc + 'px' } }, h('div', { style: { height: f.h * ppc + 17 + 'px' } })));
+        continue;
+      }
       const list = fachBooks[i] || [];
       const used = fachUsed(list, ctx.capMode || ctx.mode);
       const fach = h('div', { class: 'fach', dataset: { shelf: shelf.id, fach: i }, style: { width: f.w * ppc + 'px' } });
