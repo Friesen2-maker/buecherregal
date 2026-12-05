@@ -1,15 +1,16 @@
 // Bücherregal – Hauptprogramm: Zustand, Ansichten, Buch-Dialog, Regal-Editor, Sortierung, Backup
 import { VERSION } from './version.js';
 import { h, setChildren, uid, clamp, fmtCm, num, normalizeIsbn, thaliaUrl, amazonUrl, amazonReviewsUrl, avgColor, blobToDataURL, dataURLToBlob, byOrder } from './util.js';
-import { db } from './db.js';
+import { db, putBookInto, photosOfBooks } from './db.js';
 import { toast, toastKeep, sheet, confirmDlg } from './ui.js';
 import { lookupIsbn, isbn13to10, fetchCoverBlob, searchBook, searchAuthor, searchSeries, bestCover, coverChoices, setNetGuard } from './meta.js';
 import { scanBarcode, scannerSupported } from './scan.js';
 import { readIsbnsFromPhoto } from './ocr.js';
 import { playIntro } from './intro.js';
 import { openCropper } from './crop.js';
-import { renderRegal, MODES, footprint, fachUsed, defaultColor } from './shelf.js';
+import { renderRegal, MODES, footprint, fachUsed, defaultColor, noFach, gridDims } from './shelf.js';
 import { autoSort } from './sort.js';
+import { profiles, activeProfile, switchProfile, addProfile, renameProfile, deleteProfile } from './profiles.js';
 
 
 // ---------------------------------------------------------------- Zustand
@@ -93,6 +94,10 @@ const PRESETS = [
   { name: 'IKEA BILLY 80×202 cm (6 Fächer)', theme: 'white', cols: 1, faecher: Array.from({ length: 6 }, () => ({ w: 76, h: 30 })), note: 'Außenmaße laut IKEA: 80×28×202 cm. Innenbreite und Fachhöhe sind geschätzt (Böden sind versetzbar) – bitte nachmessen.' },
   { name: 'IKEA KALLAX 77×77 cm (2×2 Fächer)', theme: 'white', cols: 2, faecher: Array.from({ length: 4 }, () => ({ w: 33, h: 33 })), note: 'Fachgröße 33×33 cm laut IKEA.' },
   { name: 'Stufenregal Max Step weiß 106×107×33 (POCO, 6 Fächer)', theme: 'white', cols: 3, faecher: stairFaecher(3, 31, 31), note: 'Treppenform: 3 Fächer links, 2 in der Mitte, 1 rechts. Fachgröße aus der POCO-Angabe „Boxen bis ca. 31 cm“ – bitte nachmessen.' },
+  { name: 'Wandregal versetzt (2 Reihen, Kasten + Stufe, wie Foto)', theme: 'grey', cols: 4, faecher: [
+    { w: 52, h: 25.5, cs: 2 }, { w: 25, h: 25.5, skip: true }, { w: 23, h: 25.5 }, { w: 25, h: 25.5, void: true },
+    { w: 27, h: 24, void: true }, { w: 25, h: 24 }, { w: 48, h: 24, cs: 2 }, { w: 25, h: 24, skip: true }],
+    note: 'Oben: langes Fach links, kleines Fach rechts, rechts daneben freier Platz (ausgegraut). Unten: versetzt, links freier Platz, ein kleines und ein langes Fach. Maße aus dem Foto geschätzt (ca. 100 cm breit) – bitte nachmessen.' },
   { name: 'Leeres Regal (Maße selbst eintragen)', theme: 'white', cols: 1, faecher: Array.from({ length: 3 }, () => ({ w: 60, h: 28 })), note: '' },
 ];
 const THEMES = { white: 'Weiß', grey: 'Grau / Beton', wood: 'Holz', black: 'Schwarz' };
@@ -190,9 +195,14 @@ function fachLists(shelf) {
 }
 const shelfById = id => S.shelves.find(s => s.id === id);
 const isDigital = b => b.print === false;
-const physBooks = () => S.books.filter(b => !isDigital(b));
+// „Abwesend“: dauerhaft bei einem anderen Profil (verliehen) bzw. hier nur aufbewahrt (gehört einem anderen Profil)
+const isAway = b => !!b.keptFor || !!(b.lent?.to && b.lent.permanent);
+const ownBooks = () => S.books.filter(b => !b.keptFor);
+const physBooks = () => S.books.filter(b => !isDigital(b) && !isAway(b));
 const stackBooks = () => physBooks().filter(b => !b.shelfId || !shelfById(b.shelfId));
 function locationLabel(b) {
+  if (b.keptFor) return `aufbewahrt für ${b.keptFor} (gehört nicht mir)`;
+  if (b.lent?.to && b.lent.permanent) return `dauerhaft bei ${b.lent.to}`;
   if (isDigital(b)) return 'nur digital (kein gedrucktes Buch)';
   const s = b.shelfId && shelfById(b.shelfId);
   return s ? `${s.name} · Fach ${b.fach + 1}` : 'Stapel (noch kein Platz)';
@@ -252,7 +262,7 @@ function render() {
   main.replaceChildren();
   const v = S.settings.view;
   $('#ver').textContent = 'v' + VERSION;
-  if (v === 'regal') $('#title').innerHTML = LOGO_SVG + '<span class="brand-t">LYDS Bücherregal</span>';
+  if (v === 'regal') { $('#title').innerHTML = LOGO_SVG + '<span class="brand-t">LYDS Bücherregal</span>'; const sub = document.createElement('small'); sub.className = 'brand-sub'; sub.textContent = 'Bibliothek von ' + activeProfile().name; $('#title').append(sub); }
   else $('#title').textContent = { books: 'Bücher', regale: 'Regale', wish: 'Wunschzettel', more: 'Mehr' }[v];
   main.append(v === 'regal' ? viewRegal() : v === 'books' ? viewBooks() : v === 'regale' ? viewShelves() : v === 'wish' ? viewWish() : viewMore());
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
@@ -327,10 +337,12 @@ function viewRegal() {
   {
     const placed = physBooks().length - stackBooks().length;
     const read = S.books.filter(b => b.read).length;
-    const nDig = S.books.length - physBooks().length;
+    const nDig = S.books.filter(isDigital).length;
+    const nKept = S.books.filter(b => b.keptFor).length;
     root.append(h('div', { class: 'stats' },
       h('span', {}, h('b', {}, physBooks().length), ' Bücher gesamt'),
       nDig ? h('span', {}, h('b', {}, nDig), ' nur digital') : null,
+      nKept ? h('span', {}, h('b', {}, nKept), ' aufbewahrt für andere') : null,
       h('span', {}, h('b', {}, placed), ' im Regal'),
       h('span', {}, h('b', {}, stackBooks().length), ' auf dem Stapel'),
       h('span', {}, h('b', {}, read), ' gelesen')));
@@ -580,7 +592,8 @@ function viewBooks() {
       h('button', { class: 'btn small', onclick: openAuthors }, '👤 Autor:innen'),
       h('button', { class: 'btn small', onclick: measureWizard }, '📏 Maße erfassen'),
       S.selectMode ? h('button', { class: 'btn small', onclick: () => { arr.forEach(b => S.multi.add(b.id)); refresh(); } }, 'Alle gezeigten') : null,
-      S.selectMode && S.multi.size ? h('button', { class: 'btn small primary', onclick: () => moveMulti() }, `Verschieben (${S.multi.size}) …`) : null);
+      S.selectMode && S.multi.size ? h('button', { class: 'btn small primary', onclick: () => moveMulti() }, `Verschieben (${S.multi.size}) …`) : null,
+      S.selectMode && S.multi.size ? h('button', { class: 'btn small', onclick: () => giveToProfile([...S.multi]) }, `👤 In Profil geben (${S.multi.size}) …`) : null);
     list.replaceChildren(...arr.map(b => {
       const url = photoUrl(b.id, 'cover') || coverFallback(b);
       return h('button', { class: 'brow' + (S.multi.has(b.id) ? ' picked' : ''), onclick: () => { if (S.selectMode) { if (S.multi.has(b.id)) S.multi.delete(b.id); else S.multi.add(b.id); refresh(); } else openBook(b.id); } },
@@ -591,6 +604,7 @@ function viewBooks() {
           h('div', { class: 'muted small' }, [b.authors, b.series ? `${b.series}${b.seriesNo ? ' #' + b.seriesNo : ''}` : '', b.genre].filter(Boolean).join(' · ')),
           (b.rating || b.read) ? h('div', { class: 'small' }, h('span', { class: 'stars-s' }, stars(b.rating)), b.read ? ' ✓ gelesen' : '', b.review ? ' · 📝' : '') : null,
           (b.ebook || b.audio || isDigital(b)) ? h('div', { class: 'small' }, [b.ebook ? '📱 E-Book' + (b.reader ? ' (' + b.reader + ')' : '') : '', b.audio ? '🎧 Hörbuch' : '', isDigital(b) ? '· nur digital' : ''].filter(Boolean).join('  ')) : null,
+          b.keptFor ? h('div', { class: 'small lent-t' }, `📥 aufbewahrt für ${b.keptFor}`) : null,
           b.lent?.to ? h('div', { class: 'small lent-t' }, `📤 verliehen an ${b.lent.to}${b.lent.since ? ' seit ' + new Date(b.lent.since).toLocaleDateString('de-DE') : ''}`) : null,
           h('div', { class: 'muted small' }, '📍 ' + locationLabel(b))));
     }));
@@ -711,13 +725,13 @@ function moveMulti() {
           S.shelves.map(x => h('option', { value: x.id, selected: dest.shelf === x.id }, x.name)))),
       sh ? h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Fach'),
         h('select', { class: 'in', onchange: e => { dest.fach = +e.target.value; } },
-          sh.faecher.map((f, i) => f.void ? null : h('option', { value: i, selected: dest.fach === i }, `Fach ${i + 1} (${fmtCm(f.w)} × ${fmtCm(f.h)} cm)`)))) : null);
+          sh.faecher.map((f, i) => noFach(f) ? null : h('option', { value: i, selected: dest.fach === i }, `Fach ${i + 1} (${fmtCm(f.w)} × ${fmtCm(f.h)} cm)`)))) : null);
   };
   build();
   sheet({ title: 'Bücher verschieben', body, actions: [
     { label: 'Abbrechen', onclick: c => c(true) },
     { label: 'Verschieben', kind: 'primary', onclick: async c => {
-      if (dest.shelf) { const sh = shelfById(dest.shelf); if (sh.faecher[dest.fach]?.void) dest.fach = sh.faecher.findIndex(f => !f.void); }
+      if (dest.shelf) { const sh = shelfById(dest.shelf); if (noFach(sh.faecher[dest.fach])) dest.fach = sh.faecher.findIndex(f => !noFach(f)); }
       for (const b of books) await placeBook(b.id, dest.shelf || null, dest.shelf ? dest.fach : null, null);
       S.multi.clear(); S.selectMode = false; c(); render(); toast(`${books.length} Bücher verschoben.`);
     } },
@@ -769,6 +783,49 @@ async function startFromIsbn(isbn, chain) {
   const b = newBook();
   b.isbn = isbn;
   bookSheet(b, true, { chain, autoLookup: true });
+}
+
+// Bücher dauerhaft in ein anderes Profil geben (oder zurückgeben)
+async function giveToProfile(ids) {
+  const books = ids.map(id => S.books.find(x => x.id === id)).filter(Boolean);
+  const me = activeProfile();
+  const others = profiles().filter(p => p.id !== me.id);
+  if (!books.length) return false;
+  if (!others.length) { toast('Lege zuerst unter Mehr → Profile ein zweites Profil an.', 4000); return false; }
+  const kept = books.filter(b => b.keptFor).length;
+  const target = await new Promise(res => {
+    let done = false;
+    const s = sheet({
+      title: `${books.length} ${books.length === 1 ? 'Buch' : 'Bücher'} in welches Profil?`, onClose: () => { if (!done) { done = true; res(null); } },
+      body: h('div', { class: 'col' },
+        h('div', { class: 'muted small' },
+          'Eigene Bücher bleiben in deiner Statistik, verlieren aber den Regalplatz („dauerhaft verliehen“); im Zielprofil liegen sie als „aufbewahrt für ' + me.name + '“.'
+          + (kept ? ' Bücher, die dir nicht gehören, werden hier entfernt und beim Besitzer wieder normal einsortierbar (nur wenn das Zielprofil so heißt wie der Besitzer).' : '')),
+        ...others.map(p => h('button', { class: 'btn big', onclick: () => { done = true; s.close(); res(p); } }, p.name))),
+    });
+  });
+  if (!target) return false;
+  const photos = await photosOfBooks(books.map(b => b.id));
+  let n = 0;
+  for (const b of books) {
+    const back = !!b.keptFor && b.keptFor === target.name;
+    const c = structuredClone(b);
+    c.shelfId = null; c.fach = null; c.order = 0; delete c.anchor; c.lent = null;
+    c.keptFor = back ? '' : (b.keptFor || me.name);
+    await putBookInto(target.db, c, photos.filter(p => p.bookId === b.id));
+    if (b.keptFor) {
+      S.books = S.books.filter(x => x.id !== b.id);
+      await db.del('books', b.id); await removeAllPhotos(b.id);
+    } else {
+      await placeBook(b.id, null, null);
+      b.lent = { to: target.name, since: todayIso(), permanent: true };
+      await saveBook(b);
+    }
+    n++;
+  }
+  S.selected = null; S.multi.clear(); S.selectMode = false; render();
+  toast(`${n} ${n === 1 ? 'Buch ist' : 'Bücher sind'} jetzt bei ${target.name} (eigene zählen bei dir weiter).`, 5000);
+  return true;
 }
 
 async function deleteBook(id, title) {
@@ -993,6 +1050,8 @@ function bookSheet(draft, isNew, opts = {}) {
       h('div', { class: 'row' },
         field('Verliehen an', h('input', { class: 'in', value: draft.lent?.to || '', placeholder: 'leer = nicht verliehen', oninput: e => { const v = e.target.value.trim(); draft.lent = v ? { to: v, since: draft.lent?.since || todayIso() } : null; } })),
         field('Seit', h('input', { class: 'in', type: 'date', value: draft.lent?.since || '', onchange: e => { if (draft.lent) draft.lent.since = e.target.value; } }))),
+      field('Aufbewahrt für (gehört einer anderen Person)', h('input', { class: 'in', value: draft.keptFor || '', placeholder: 'leer = mein eigenes Buch', oninput: e => { draft.keptFor = e.target.value.trim(); } })),
+      isNew ? null : h('button', { class: 'btn', onclick: async () => { if (await giveToProfile([draft.id])) { saved = true; s.close(); } } }, '👤 In anderes Profil geben / zurückgeben'),
       field('Notizen', h('textarea', { class: 'in', rows: 2, oninput: e => { draft.notes = e.target.value; } }, draft.notes || '')),
       h('div', { class: 'muted small' }, '📍 ' + (isNew ? 'wird auf den Stapel gelegt' : locationLabel(draft))));
     if (s?.body) s.body.scrollTop = scrollTop;
@@ -1049,9 +1108,9 @@ function viewShelves() {
   S.shelves.forEach((sh, i) => {
     const n = S.books.filter(b => b.shelfId === sh.id).length;
     root.append(h('div', { class: 'card' },
-      h('div', { class: 'card-t' }, h('b', {}, sh.name), h('span', { class: 'muted small' }, `${sh.faecher.filter(f => !f.void).length} Fächer${sh.cols > 1 ? ` (${sh.cols} Spalten)` : ''} ${sh.depth ? ` · Tiefe ${fmtCm(sh.depth)} cm` : ''} · ${THEMES[sh.theme] || ''} · ${n} Bücher`)),
+      h('div', { class: 'card-t' }, h('b', {}, sh.name), h('span', { class: 'muted small' }, `${sh.faecher.filter(f => !noFach(f)).length} Fächer${sh.cols > 1 ? ` (${sh.cols} Spalten)` : ''} ${sh.depth ? ` · Tiefe ${fmtCm(sh.depth)} cm` : ''} · ${THEMES[sh.theme] || ''} · ${n} Bücher`)),
       sh.memo ? h('div', { class: 'small' }, '📝 ' + sh.memo) : null,
-      h('div', { class: 'muted small' }, sh.faecher.filter(f => !f.void).slice(0, 3).map(f => `${fmtCm(f.w)}×${fmtCm(f.h)} cm`).join(', ') + (sh.faecher.filter(f => !f.void).length > 3 ? ' …' : '')),
+      h('div', { class: 'muted small' }, sh.faecher.filter(f => !noFach(f)).slice(0, 3).map(f => `${fmtCm(f.w)}×${fmtCm(f.h)} cm`).join(', ') + (sh.faecher.filter(f => !noFach(f)).length > 3 ? ' …' : '')),
       h('div', { class: 'row wrap' },
         h('button', { class: 'btn small', onclick: () => shelfSheet(structuredClone(sh), false) }, 'Bearbeiten'),
         h('button', { class: 'btn small', disabled: i === 0, onclick: () => moveShelf(i, -1) }, '↑'),
@@ -1124,38 +1183,89 @@ function openPresetMenu() {
 }
 
 function shelfSheet(draft, isNew, note = '') {
-  let rows = Math.max(1, Math.round(draft.faecher.length / (draft.cols || 1)));
+  const dm0 = gridDims(draft);
+  draft.colW = dm0.colW; draft.rowH = dm0.rowH;
+  let rows = dm0.rows, sel = 0;
   const body = h('div', { class: 'bookform' });
-  const bulk = { w: draft.faecher[0]?.w || 38, h: draft.faecher[0]?.h || 24 };
+  const cols = () => Math.max(1, draft.cols || 1);
 
+  // Zellen als Tabelle: Fach i liegt in Zeile floor(i/cols), Spalte i%cols; cs/rs = verbundene Spalten/Zeilen, skip = von Nachbar verschluckt
   function resize() {
-    const total = rows * draft.cols;
-    const first = draft.faecher[0] || { w: 38, h: 24 };
+    const total = rows * cols();
+    const first = draft.faecher.find(f => !f.skip) || { w: 38, h: 24 };
+    draft.faecher.forEach(f => { delete f.cs; delete f.rs; delete f.skip; });
     while (draft.faecher.length < total) draft.faecher.push({ w: first.w, h: first.h });
     draft.faecher.length = total;
+    while (draft.colW.length < cols()) draft.colW.push(draft.colW[draft.colW.length - 1] || 30);
+    draft.colW.length = cols();
+    while (draft.rowH.length < rows) draft.rowH.push(draft.rowH[draft.rowH.length - 1] || 25);
+    draft.rowH.length = rows;
+    sel = 0;
+  }
+  const rc = i => [Math.floor(i / cols()), i % cols()];
+  const covered = (i, r0, c0, cs, rs) => { const [r, c] = rc(i); return r >= r0 && r < r0 + rs && c >= c0 && c < c0 + cs; };
+  function mergeBy(dc, dr) {
+    const f = draft.faecher[sel], [r, c] = rc(sel), cs = f.cs || 1, rs = f.rs || 1;
+    const ncs = cs + dc, nrs = rs + dr;
+    if (c + ncs > cols() || r + nrs > rows) { toast(dc ? 'Rechts ist kein Feld mehr.' : 'Darunter ist kein Feld mehr.'); return; }
+    // betroffene Nachbarfelder müssen einfache Felder sein
+    const hit = [];
+    draft.faecher.forEach((g, i) => { if (i !== sel && covered(i, r, c, ncs, nrs) && !covered(i, r, c, cs, rs)) hit.push(i); });
+    if (hit.some(i => (draft.faecher[i].cs || 1) > 1 || (draft.faecher[i].rs || 1) > 1 || draft.faecher[i].skip)) { toast('Das Nachbarfeld ist schon verbunden – zuerst dort „Trennen“.'); return; }
+    hit.forEach(i => { draft.faecher[i].skip = true; delete draft.faecher[i].void; });
+    f.cs = ncs; f.rs = nrs; delete f.void;
+    build();
+  }
+  function split() {
+    const f = draft.faecher[sel], [r, c] = rc(sel);
+    draft.faecher.forEach((g, i) => { if (i !== sel && covered(i, r, c, f.cs || 1, f.rs || 1)) delete g.skip; });
+    delete f.cs; delete f.rs; build();
+  }
+  // Feld-Auswahl: ein angeklicktes verschlucktes Feld gibt es nicht (wird nicht gezeigt)
+  function preview() {
+    const dm = { colW: draft.colW, rowH: draft.rowH };
+    const grid = h('div', { class: 'grid-prev', style: {
+      gridTemplateColumns: dm.colW.map(w => `minmax(0, ${Math.max(w, 8)}fr)`).join(' '),
+      gridTemplateRows: dm.rowH.map(x => `minmax(40px, ${Math.max(x, 8)}fr)`).join(' '),
+    } });
+    draft.faecher.forEach((f, i) => {
+      if (f.skip) return;
+      const [r, c] = rc(i);
+      grid.append(h('button', {
+        type: 'button', class: 'gp-cell' + (f.void ? ' void' : '') + (i === sel ? ' sel' : ''),
+        style: { gridColumn: `${c + 1} / span ${f.cs || 1}`, gridRow: `${r + 1} / span ${f.rs || 1}` },
+        onclick: () => { sel = i; build(); },
+      }, h('b', {}, f.void ? '▨' : `Fach ${i + 1}`), f.void ? h('span', { class: 'small' }, 'kein Fach') : null));
+    });
+    return grid;
   }
   function build() {
+    const f = draft.faecher[sel] || draft.faecher[0];
+    const bulk = { w: draft.colW[0] || 38, h: draft.rowH[0] || 24 };
     setChildren(body,
       note ? h('div', { class: 'hint' }, note) : null,
       h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Name'), h('input', { class: 'in', value: draft.name, oninput: e => { draft.name = e.target.value; } })),
       h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Optik'),
         h('select', { class: 'in', onchange: e => { draft.theme = e.target.value; } }, Object.entries(THEMES).map(([k, l]) => h('option', { value: k, selected: draft.theme === k }, l)))),
-      h('div', { class: 'row' },
-        h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Reihen (Fächer übereinander)'), h('input', { class: 'in', type: 'number', min: 1, max: 14, value: rows, onchange: e => { rows = clamp(Math.round(num(e.target.value, 1)), 1, 14); resize(); build(); } })),
-        h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Spalten (Fächer nebeneinander)'), h('input', { class: 'in', type: 'number', min: 1, max: 6, value: draft.cols, onchange: e => { draft.cols = clamp(Math.round(num(e.target.value, 1)), 1, 6); resize(); build(); } }))),
       h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Notiz zum Regal (optional)'), h('textarea', { class: 'in', rows: 2, placeholder: 'z. B. Standort, Reihenfolge, was hier hin soll …', oninput: e => { draft.memo = e.target.value; } }, draft.memo || '')),
-      h('h3', {}, 'Innenmaße der Fächer (cm)'),
+      h('h3', {}, 'Aufbau wie eine Tabelle'),
+      h('div', { class: 'muted small' }, 'Lege Zeilen und Spalten fest. Tippe dann ein Feld an: Du kannst es ausgrauen (kein Fach, z. B. Platz für eine Deko), mit dem Nachbarn verbinden (Zwischenwand entfällt) oder wieder trennen. Bücher in ausgegrauten oder verbundenen Feldern kommen beim Speichern auf den Stapel.'),
       h('div', { class: 'row' },
-        h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Alle: Breite'), h('input', { class: 'in', type: 'number', step: 0.5, value: bulk.w, oninput: e => { bulk.w = num(e.target.value); } })),
-        h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Alle: Höhe'), h('input', { class: 'in', type: 'number', step: 0.5, value: bulk.h, oninput: e => { bulk.h = num(e.target.value); } })),
-        h('button', { class: 'btn', onclick: () => { draft.faecher.forEach(f => { f.w = bulk.w; f.h = bulk.h; }); build(); } }, 'Auf alle')),
-      draft.faecher.map((f, i) => h('div', { class: 'row fach-row' },
-        h('span', { class: 'fach-n' }, `Fach ${i + 1}`),
-        h('input', { class: 'in', type: 'number', step: 0.5, value: f.w, 'aria-label': 'Breite', onchange: e => { f.w = num(e.target.value, f.w); } }),
-        h('span', {}, '×'),
-        h('input', { class: 'in', type: 'number', step: 0.5, value: f.h, 'aria-label': 'Höhe', onchange: e => { f.h = num(e.target.value, f.h); } }),
-        h('span', { class: 'muted small' }, 'cm (B × H)'),
-        h('label', { class: 'small' }, h('input', { type: 'checkbox', checked: !!f.void, onchange: e => { if (e.target.checked) f.void = true; else delete f.void; } }), ' kein Fach'))));
+        h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Zeilen (übereinander)'), h('input', { class: 'in', type: 'number', min: 1, max: 14, value: rows, onchange: e => { rows = clamp(Math.round(num(e.target.value, 1)), 1, 14); resize(); build(); } })),
+        h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Spalten (nebeneinander)'), h('input', { class: 'in', type: 'number', min: 1, max: 8, value: draft.cols, onchange: e => { draft.cols = clamp(Math.round(num(e.target.value, 1)), 1, 8); resize(); build(); } }))),
+      preview(),
+      h('div', { class: 'gp-tools' },
+        h('button', { type: 'button', class: 'btn small', onclick: () => { if (f.void) delete f.void; else { f.void = true; } build(); } }, f.void ? '▢ Als Fach nutzen' : '▨ Ausgrauen'),
+        h('button', { type: 'button', class: 'btn small', onclick: () => mergeBy(1, 0) }, '⇥ Mit rechts verbinden'),
+        h('button', { type: 'button', class: 'btn small', onclick: () => mergeBy(0, 1) }, '⤓ Mit unten verbinden'),
+        (f.cs || 1) > 1 || (f.rs || 1) > 1 ? h('button', { type: 'button', class: 'btn small', onclick: split }, '✂ Trennen') : null),
+      h('h3', {}, 'Innenmaße (cm)'),
+      h('div', { class: 'muted small' }, 'Breite je Spalte und Höhe je Zeile – verbundene Felder ergeben sich daraus.'),
+      h('div', { class: 'row wrap' }, draft.colW.map((w, c) => h('label', { class: 'field' }, h('span', { class: 'lbl' }, `Spalte ${c + 1} Breite`),
+        h('input', { class: 'in', type: 'number', step: 0.5, value: w, onchange: e => { draft.colW[c] = clamp(num(e.target.value, w), 5, 300); } })))),
+      h('div', { class: 'row wrap' }, draft.rowH.map((x, r) => h('label', { class: 'field' }, h('span', { class: 'lbl' }, `Zeile ${r + 1} Höhe`),
+        h('input', { class: 'in', type: 'number', step: 0.5, value: x, onchange: e => { draft.rowH[r] = clamp(num(e.target.value, x), 5, 100); } })))),
+      h('button', { type: 'button', class: 'btn small', onclick: () => { draft.colW.fill(bulk.w); draft.rowH.fill(bulk.h); build(); } }, `Alle gleich (wie Spalte 1 / Zeile 1)`));
   }
   const actions = [
     ...(isNew ? [{ label: 'Abbrechen', onclick: c => c(true) }] : [{
@@ -1175,10 +1285,15 @@ function shelfSheet(draft, isNew, note = '') {
     {
       label: 'Speichern', kind: 'primary', onclick: async c => {
         draft.name = (draft.name || '').trim() || 'Regal';
-        draft.faecher.forEach(f => { f.w = clamp(f.w, 5, 300); f.h = clamp(f.h, 5, 100); });
+        const cn = cols();
+        draft.faecher.forEach((f, i) => {
+          const r = Math.floor(i / cn), c = i % cn;
+          f.w = clamp(draft.colW.slice(c, c + (f.cs || 1)).reduce((a, b) => a + b, 0) || f.w, 5, 300);
+          f.h = clamp(draft.rowH.slice(r, r + (f.rs || 1)).reduce((a, b) => a + b, 0) || f.h, 5, 100);
+        });
         const i = S.shelves.findIndex(s => s.id === draft.id);
         if (i >= 0) S.shelves[i] = draft; else S.shelves.push(draft);
-        const moved = S.books.filter(b => b.shelfId === draft.id && b.fach >= draft.faecher.length);
+        const moved = S.books.filter(b => b.shelfId === draft.id && (b.fach >= draft.faecher.length || noFach(draft.faecher[b.fach])));
         moved.forEach(b => { b.shelfId = null; b.fach = null; });
         await db.putMany('books', moved);
         await saveShelf(draft);
@@ -1321,19 +1436,28 @@ async function importBookList(text) {
   const key = b => keysOf(b)[0] || '';
   const have = new Set(S.books.flatMap(keysOf));
   let added = 0, skipped = 0, resolved = 0;
+  const place = []; // {b, shelf, fach, anchor, i}
+  const wantPlace = (b, r, i) => { if (r.shelf && +r.fach > 0) place.push({ b, shelf: String(r.shelf).toLowerCase(), fach: (+r.fach) - 1, anchor: r.anchor, i }); };
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     if (!r.title && !r.isbn) continue;
-    if (keysOf(r).some(k => have.has(k))) { skipped++; continue; }
+    if (keysOf(r).some(k => have.has(k))) {
+      // schon vorhanden: nur Hörbuch/E-Book-Markierung ergänzen
+      const ex = S.books.find(x => keysOf(x).some(k => keysOf(r).includes(k)));
+      if (ex) wantPlace(ex, r, i);
+      if (ex && ((r.audio && !ex.audio) || (r.ebook && !ex.ebook))) { if (r.audio) ex.audio = true; if (r.ebook) ex.ebook = true; if (r.reader && !ex.reader) ex.reader = r.reader; await saveBook(ex); }
+      skipped++; continue;
+    }
     const b = newBook();
     Object.assign(b, {
       isbn: normalizeIsbn(r.isbn) || '', title: r.title || '', authors: r.authors || '', series: r.series || '',
       seriesNo: +r.seriesNo || 0, genre: r.genre || '', pages: +r.pages || 0, read: !!r.read, rating: 0, review: '', readDate: '', lent: null, notes: r.notes || '',
+      audio: !!r.audio, ebook: !!r.ebook, print: r.print !== false, reader: r.reader || '',
     });
     if (r.display) b.display = r.display;
     toast(`Importiere ${i + 1} / ${rows.length} …`, 1200);
+    let info = null;
     try {
-      let info = null;
       if (b.isbn) info = await lookupIsbn(b.isbn);
       else if (b.title) { info = await searchBook(b.title, b.authors); if (info?.isbn) { b.isbn = info.isbn; resolved++; } }
       if (info) {
@@ -1351,10 +1475,42 @@ async function importBookList(text) {
     S.books.push(b);
     keysOf(b).forEach(k => have.add(k));
     await saveBook(b);
+    wantPlace(b, r, i);
     added++;
   }
+  let placed = 0, noShelf = new Set();
+  if (place.length) {
+    const find = n => S.shelves.find(x => x.name.toLowerCase().includes(n)) || S.shelves.find(x => n.includes(x.name.toLowerCase()));
+    const groups = new Map();
+    const seen = new Set();
+    place.forEach(p => {
+      if (seen.has(p.b.id)) return; seen.add(p.b.id);
+      const sh = find(p.shelf);
+      if (!sh) { noShelf.add(p.shelf); return; }
+      if (p.fach >= sh.faecher.length || noFach(sh.faecher[p.fach])) { noShelf.add(sh.name + ' Fach ' + (p.fach + 1)); return; }
+      const k = sh.id + ':' + p.fach;
+      if (!groups.has(k)) groups.set(k, { sh, fach: p.fach, list: [] });
+      groups.get(k).list.push(p);
+    });
+    const upd = [];
+    groups.forEach(g => {
+      g.list.sort((a, c) => a.i - c.i).forEach((p, idx) => {
+        upd.push({ id: p.b.id, shelfId: g.sh.id, fach: g.fach, order: idx });
+        if (p.anchor === 'r') p.b._anchorR = true;
+      });
+    });
+    // Bücher, die dort vorher standen und nicht Teil der Liste sind, ans Ende
+    groups.forEach(g => {
+      const ids = new Set(g.list.map(p => p.b.id));
+      S.books.filter(x => x.shelfId === g.sh.id && x.fach === g.fach && !ids.has(x.id)).sort(byOrder)
+        .forEach((x, n) => upd.push({ id: x.id, shelfId: g.sh.id, fach: g.fach, order: g.list.length + n }));
+    });
+    await applyPlacements(upd);
+    placed = groups.size ? upd.filter(u => place.some(p => p.b.id === u.id)).length : 0;
+    for (const p of place) if (p.b._anchorR) { p.b.anchor = 'r'; delete p.b._anchorR; await saveBook(p.b); }
+  }
   render();
-  return { added, skipped, resolved };
+  return { added, skipped, resolved, placed, noShelf: [...noShelf] };
 }
 
 // ---------------------------------------------------------------- Wunschzettel
@@ -1653,7 +1809,7 @@ function statsCard() {
   const topG = [...gc.entries()].sort((a, b) => b[1] - a[1])[0];
   const best = [...rated].sort((a, b) => b.rating - a.rating).slice(0, 3);
   card.append(
-    h('div', { class: 'muted small' }, `${read.length} von ${S.books.length} Büchern gelesen (${Math.round(read.length / S.books.length * 100)} %), ${read.reduce((s, b) => s + (b.pages || 0), 0).toLocaleString('de-DE')} Seiten`),
+    h('div', { class: 'muted small' }, `${read.length} Bücher gelesen${ownBooks().length ? ` (davon ${read.filter(b => !b.keptFor).length} von ${ownBooks().length} eigenen Büchern = ${Math.round(read.filter(b => !b.keptFor).length / ownBooks().length * 100)} %)` : ''}, ${read.reduce((s, b) => s + (b.pages || 0), 0).toLocaleString('de-DE')} Seiten`),
     ...years.map(([y, e]) => h('div', { class: 'ybar' },
       h('span', { class: 'y' }, y),
       h('span', { class: 'bar' }, h('i', { style: { width: Math.max(6, e.n / max * 100) + '%' } })),
@@ -1733,6 +1889,38 @@ async function autoDimsAll() {
   toast(`${dims} mit echten Maßen, ${fmt} nur Einband erkannt, ${none} bleiben beim Standardmaß.`, 6000);
 }
 
+function askName(title, val, okLabel) {
+  return new Promise(res => {
+    const inp = h('input', { type: 'text', value: val || '', maxlength: 30, placeholder: 'Name' });
+    let done = false;
+    const s = sheet({
+      title, onClose: () => { if (!done) { done = true; res(null); } },
+      body: h('div', { class: 'col' }, inp,
+        h('button', { class: 'btn primary', onclick: () => { done = true; s.close(); res(inp.value.trim() || null); } }, okLabel)),
+    });
+    setTimeout(() => inp.focus(), 50);
+  });
+}
+
+function profileCard() {
+  const act = activeProfile(), list = profiles();
+  const card = h('div', { class: 'card' }, h('h3', {}, '👤 Profile'),
+    h('div', { class: 'muted small' }, 'Jedes Profil hat eigene Bücher, Regale und Fotos – getrennt voneinander. Backups gelten immer nur für das aktive Profil.'));
+  list.forEach(p => card.append(h('div', { class: 'row wrap', style: { alignItems: 'center' } },
+    h('b', { style: { flex: '1' } }, (p.id === act.id ? '● ' : '○ ') + p.name),
+    p.id === act.id ? h('span', { class: 'muted small' }, 'aktiv') : h('button', { class: 'btn small', onclick: () => switchProfile(p.id) }, 'Wechseln'),
+    h('button', { class: 'btn small', onclick: async () => { const n = await askName('Profil umbenennen', p.name, 'Speichern'); if (n) { renameProfile(p.id, n); render(); } } }, '✎'),
+    list.length > 1 && p.id !== act.id ? h('button', { class: 'btn small danger', onclick: async () => {
+      if (!(await confirmDlg(`Profil „${p.name}“ mit ALLEN Büchern, Regalen und Fotos unwiderruflich löschen? Vorher ein Backup erstellen (dort zuerst zum Profil wechseln).`, 'Löschen', true))) return;
+      await deleteProfile(p.id); toast('Profil gelöscht.'); render();
+    } }, '🗑') : null)));
+  card.append(h('button', { class: 'btn', onclick: async () => {
+    const n = await askName('Neues Profil', '', 'Anlegen');
+    if (n) { const id = addProfile(n); toast('Profil angelegt – wechsle …'); setTimeout(() => switchProfile(id), 500); }
+  } }, '＋ Neues Profil'));
+  return card;
+}
+
 function dataCard() {
   const c = conn();
   const kind = !c ? 'unbekannt' : c.type === 'cellular' ? 'Mobilfunk' : c.type === 'wifi' ? 'WLAN' : c.saveData ? 'Datensparmodus des Handys' : 'unbekannt';
@@ -1771,12 +1959,12 @@ function viewMore() {
     if (!f) return;
     try {
       const r = await importBookList(await f.text());
-      toast(`${r.added} Bücher hinzugefügt (${r.resolved} ISBNs automatisch gefunden), ${r.skipped} schon vorhanden. Neue Bücher liegen auf dem Stapel.`, 6000);
+      toast(`${r.added} Bücher hinzugefügt (${r.resolved} ISBNs automatisch gefunden), ${r.skipped} schon vorhanden. ` + (r.placed ? `${r.placed} Bücher in Regale einsortiert.` : 'Neue Bücher liegen auf dem Stapel.') + (r.noShelf.length ? ` Nicht gefunden: ${r.noShelf.join(', ')}.` : ''), 8000);
     } catch (e) { toast('Import fehlgeschlagen: ' + e.message, 4500); }
     imp2.value = '';
   });
   root.append(
-    statsCard(), formatsCard(), seriesCard(), dataCard(),
+    profileCard(), statsCard(), formatsCard(), seriesCard(), dataCard(),
     h('div', { class: 'card' }, h('h3', {}, '📐 Maße automatisch'), h('div', { class: 'muted small' }, 'Holt bei Büchern mit ISBN den Verlag und die echten Maße bzw. den Einband (Taschenbuch, Hardcover …) aus dem Internet. Was nicht gefunden wird, behält das Standardmaß des Formats; eigene Anpassungen bleiben unverändert.'), h('button', { class: 'btn', onclick: autoDimsAll }, 'Fehlende Maße ergänzen')),
     h('div', { class: 'card' }, h('h3', {}, '🧹 Doppelte Bücher'), h('div', { class: 'muted small' }, 'Findet Bücher, die mehrfach angelegt sind (gleiche ISBN oder gleicher Titel und Autor:in), und führt sie zusammen.'), h('button', { class: 'btn', onclick: openDuplicates }, 'Doppelte suchen')),
     h('div', { class: 'card' },
@@ -1869,5 +2057,5 @@ async function init() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
-window.BR = { S, render, newBook, saveBook, placeBook, setPhoto, buildBackupBlob, importBackupText, applyPlacements, autoSort, openBook, openAutoSort, openAddMenu, PRESETS, newShelfFrom, saveShelf };
+window.BR = { importBookList, S, render, newBook, saveBook, placeBook, setPhoto, buildBackupBlob, importBackupText, applyPlacements, autoSort, openBook, openAutoSort, openAddMenu, PRESETS, newShelfFrom, saveShelf };
 init();

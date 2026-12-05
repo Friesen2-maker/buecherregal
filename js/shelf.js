@@ -61,8 +61,53 @@ export function bookEl(b, ctx) {
   return el;
 }
 
-// shelf: {id,name,theme,cols,faecher:[{w,h}]}; fachBooks: Array<Array<Buch>> (pro Fach)
+// Fach ohne Platz für Bücher: ausgegraut (void) oder von einem verbundenen Fach verschluckt (skip)
+export const noFach = f => !f || !!f.void || !!f.skip;
+// Spaltenbreiten / Zeilenhöhen (cm) einer Tabellen-Anordnung
+export function gridDims(shelf) {
+  const cols = Math.max(1, shelf.cols || 1), rows = Math.max(1, Math.ceil(shelf.faecher.length / cols));
+  const colW = Array(cols).fill(0), rowH = Array(rows).fill(0);
+  shelf.faecher.forEach((f, i) => {
+    const c = i % cols, r = Math.floor(i / cols);
+    if (f.skip) return;
+    if ((f.cs || 1) === 1) colW[c] = Math.max(colW[c], f.w);
+    if ((f.rs || 1) === 1) rowH[r] = Math.max(rowH[r], f.h);
+  });
+  shelf.faecher.forEach((f, i) => {
+    const c = i % cols, r = Math.floor(i / cols);
+    if (f.skip) return;
+    if ((f.cs || 1) > 1 && !colW[c]) colW[c] = f.w / f.cs;
+    if ((f.rs || 1) > 1 && !rowH[r]) rowH[r] = f.h / f.rs;
+  });
+  return { cols, rows, colW: colW.map((w, c) => shelf.colW?.[c] || w || 30), rowH: rowH.map((x, r) => shelf.rowH?.[r] || x || 25) };
+}
+const isGrid = shelf => shelf.faecher.some(f => f.skip || (f.cs || 1) > 1 || (f.rs || 1) > 1);
+
+function fachEl(shelf, f, i, fachBooks, ctx, wPx, hCm, extra) {
+  const ppc = ctx.ppc;
+  const list = fachBooks[i] || [];
+  const used = fachUsed(list, ctx.capMode || ctx.mode);
+  const fach = h('div', { class: 'fach', dataset: { shelf: shelf.id, fach: i }, style: { ...(wPx ? { width: wPx + 'px' } : {}), ...(extra || {}) } });
+  const inside = h('div', { class: 'fach-in' + (ctx.showDims ? ' ruler' : ''), style: { height: hCm * ppc + 'px', '--ppc5': ppc * 5 + 'px' } });
+  let gapDone = false;
+  const addGap = () => { if (!gapDone) { gapDone = true; inside.append(h('div', { class: 'fach-gap' })); } };
+  list.forEach(b => {
+    const el = bookEl(b, ctx);
+    if (b.heightCm > hCm + 0.01) el.classList.add('toohigh');
+    if (b.anchor === 'r') addGap();
+    inside.append(el);
+  });
+  if (list.some(b => b.anchor === 'r')) { /* Lücke steht vor dem ersten rechten Buch */ } else if (ctx.sortMode) addGap();
+  if (!list.length && ctx.sortMode) inside.append(h('div', { class: 'fach-empty' }, 'hier ablegen'));
+  const over = used > f.w + 0.01;
+  fach.append(inside, h('div', { class: 'board' + (over ? ' over' : '') },
+    h('span', { class: 'cap' }, (over ? '⚠ ' : '') + `${fmtCm(used)} / ${fmtCm(f.w)} cm`)));
+  return fach;
+}
+
+// shelf: {id,name,theme,cols,faecher:[{w,h,void?,cs?,rs?,skip?}]}; fachBooks: Array<Array<Buch>> (pro Fach)
 export function renderRegal(shelf, fachBooks, ctx) {
+  if (isGrid(shelf)) return renderGrid(shelf, fachBooks, ctx);
   const ppc = ctx.ppc;
   const cols = Math.max(1, shelf.cols || 1);
   const stair = shelf.faecher.some(f => f.void);
@@ -108,4 +153,30 @@ export function renderRegal(shelf, fachBooks, ctx) {
 
 export function defaultColor(b) {
   return b.color || hashColor((b.title || '') + (b.authors || ''));
+}
+
+// Tabellen-Regal: Spalten/Zeilen mit verbundenen und ausgegrauten Feldern (wie Zellen in einer Word-Tabelle)
+function renderGrid(shelf, fachBooks, ctx) {
+  const ppc = ctx.ppc, BOARD = 17;
+  const { cols, rows, colW, rowH } = gridDims(shelf);
+  const frame = h('div', { class: `regal theme-${shelf.theme || 'white'} stair gridded`, dataset: { shelf: shelf.id } });
+  const all = fachBooks.flat();
+  frame.append(h('div', { class: 'regal-name' }, `${shelf.name} · ${all.length} Bücher, ${all.filter(b => b.read).length} gelesen`));
+  const body = h('div', { class: 'regal-grid', style: {
+    display: 'grid',
+    gridTemplateColumns: colW.map(w => w * ppc + 'px').join(' '),
+    gridTemplateRows: rowH.map(x => x * ppc + BOARD + 'px').join(' '),
+  } });
+  shelf.faecher.forEach((f, i) => {
+    if (f.skip) return;
+    const c = i % cols, r = Math.floor(i / cols);
+    const cs = Math.min(f.cs || 1, cols - c), rs = Math.min(f.rs || 1, rows - r);
+    const pos = { gridColumn: `${c + 1} / span ${cs}`, gridRow: `${r + 1} / span ${rs}` };
+    if (f.void) { body.append(h('div', { class: 'fach void', style: pos })); return; }
+    let hCm = 0; for (let k = r; k < r + rs; k++) hCm += rowH[k];
+    hCm += (rs - 1) * BOARD / ppc;
+    body.append(fachEl(shelf, f, i, fachBooks, ctx, 0, hCm, pos));
+  });
+  frame.append(body);
+  return frame;
 }

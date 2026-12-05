@@ -34,3 +34,69 @@ Im Sortiermodus entscheidet die Position beim Ablegen: In der linken Hälfte des
 
 ## Wunschzettel (ab 1.5.0)
 Tab „Wunsch“: ISBN scannen, ISBN/Titel fotografieren (Strichcode im Foto wird erkannt) oder Titel eintippen. Jeder Eintrag hat Links zur Suche bei Thalia und Amazon. „Gekauft“ übernimmt das Buch auf den Stapel. Der Wunschzettel ist im Backup enthalten.
+
+## ISBN aus Buchtext (ab 1.6.0)
+„+“ → „🔢 ISBN aus Buchtext lesen (Foto)“ (bei Büchern und im Wunschzettel): Foto einer Buchseite mit gedruckten ISBNs, z. B. „Weitere Titel der Reihe“. Die Texterkennung (Tesseract, liegt lokal in `vendor/ocr`, ca. 11 MB, läuft ohne Internet) liest alle gültigen ISBNs; du wählst, ob sie auf den Wunschzettel oder als Bücher auf den Stapel kommen. Der Ordner `vendor` muss mit auf GitHub hochgeladen werden.
+
+## Start-Animation (v1.7.0)
+Beim Start (einmal pro Sitzung) wird das CLYDS-Logo zum Bücherregal. Sie dauert ca. 5 Sekunden (Logo wird zum Regal, danach bleibt der Titel stehen). Antippen überspringt sie. Bei reduzierter Bewegung (Systemeinstellung) entfällt sie.
+
+## Regal aus Link / Treppenregal (v1.8.0)
+Unter *Regale → + Regal hinzufügen* kann ein Shop-Link eingefügt werden. Aus der Adresse werden Name und Außenmaße gelesen (z. B. „…106x107x33cm…“); die Seite selbst wird nicht abgerufen. Bei „Stufenregal“ wird eine 3-stufige Treppe angelegt. Fächer ohne Inhalt (Treppe) werden mit „kein Fach“ markiert. Vorlage: POCO Stufenregal Max Step.
+
+## Rezension, Statistik, Serien, Verleih (v1.9.0)
+Im Buch-Dialog: Gelesen-Datum, Sterne (1–5), ausführliche Rezension, „Verliehen an“. Bücher-Liste: Filter (ungelesen/gelesen/bewertet/verliehen) und Sortierung nach Bewertung. Mehr-Tab: Lesestatistik pro Jahr und Serien-Übersicht mit fehlenden Bänden (Tipp auf „+ 2“ setzt den Band auf den Wunschzettel). Backup-Erinnerung nach 14 Tagen, Backup lässt sich direkt teilen. Verliehene Bücher sind im Regal gestrichelt markiert.
+
+Wunschzettel (v1.9.1): „⭐ Rezensionen“-Buttons öffnen die Bewertungen bei Amazon, Thalia und Goodreads (mit ISBN direkt beim Buch).
+
+## v1.10.0
+Formate pro Buch (gedruckt / E-Book mit Reader / Hörbuch / nur digital) mit Übersicht im Mehr-Tab; Zufallsbuch („Was lese ich als Nächstes?“); Leseziel pro Jahr; Mehrfach-Auswahl und gesammeltes Verschieben in der Bücher-Liste; Autor:innen-Übersicht mit Online-Suche nach weiteren Titeln (→ Wunschzettel); Notiz pro Regal.
+
+## v1.11.0
+ISBN-Abruf holt jetzt auch den Klappentext und wählt das erste Cover, hinter dem wirklich ein Bild liegt (Google Books, Open Library, DNB). Im Buch-Dialog: „🖼 Cover aus dem Internet wählen“ zeigt mehrere Ausgaben zur Auswahl.
+
+## v1.12.0
+Im Buch-Dialog zeigt der Abschnitt „Reihe“ vorhandene und fehlende Bände (mit „+ Wunsch“) und kann online nach weiteren Bänden suchen.
+
+## v1.13.0 – Datensparen
+App-Dateien aus dem Cache (Update nur bei neuer Version), Texterkennung (ca. 7 MB) und Cover-Bilder in eigenem Cache. Bei Mobilfunk fragt die App vor jedem Internetzugriff nach (abschaltbar im Mehr-Tab, Karte „Datenverbrauch“).
+
+## v1.13.1
+Bücherlisten-Import erkennt vorhandene Bücher jetzt auch ohne ISBN (Titel + Autor:in). Mehr-Tab: „Doppelte Bücher“ findet und führt Doppelte zusammen.
+
+## v1.14.0
+Regal: Schalter „📏 Maße“ zeigt Höhe × Dicke an jedem Buch und ein cm-Lineal im Fach. Bücher-Tab: „📏 Maße erfassen“ führt durch alle Bücher (Format-Tasten, Höhe/Breite/Dicke).
+
+## v1.14.1 – Größe anpassen
+Regal-Tab: „📐 Größe anpassen“ – Buch antippen, Höhe (▲▼) und Dicke (◀▶) so verändern, bis es dem echten Buch im Regal entspricht. Das Regal zeigt die Änderung sofort, ohne Zahlen. Pfeil gedrückt halten wiederholt.
+
+## v1.15.0 – Maße automatisch
+ISBN-Abruf holt Maße und Einband zusätzlich von Open Library (wenn Google keine Maße hat) und übernimmt sie; Mehr-Tab: „Fehlende Maße ergänzen“ für alle Bücher mit ISBN. Ohne Angaben bleibt das Standardmaß des Formats.
+
+## v1.15.1
+Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende Maße ergänzen“ gefüllt, auch durchsuchbar).
+
+## v1.15.2
+- ISBN-Suche robuster: Google Books mit mehreren Suchvarianten (ISBN-13, Freitext, ISBN-10), danach Open Library (Daten + Suche) und Deutsche Nationalbibliothek als letzte Quelle (Zugriff vom Browser nicht garantiert).
+- Klarere Meldung, wenn nichts gefunden wird (abgelehnte Mobilfunk-Abfrage / Datenbank nicht erreichbar / ISBN unbekannt) inkl. Link zu Amazon.
+
+## v1.15.3
+- Fehler behoben: Listen-Import brach seit v1.15.1 ab („info is not defined“).
+- Listen-Import (Mehr → Bücherliste) kennt jetzt `audio`, `ebook`, `print` (false = nur digital), `reader`, `read`. Ist ein Buch schon vorhanden, wird nur „Hörbuch“/„E-Book“ ergänzt (kein Duplikat).
+
+## v1.16.0
+- Regal-Editor als Tabelle: Zeilen × Spalten, Felder ausgrauen („kein Fach“), Felder nach rechts/unten verbinden (Zwischenwand entfällt) und wieder trennen. Breite je Spalte, Höhe je Zeile.
+- Neue Vorlage „Wandregal versetzt (wie Foto)“.
+- Bücher in ausgegrauten/verbundenen Feldern kommen beim Speichern auf den Stapel.
+
+## v1.17.0
+- Profile (Mehr → Profile): je Profil eigene Datenbank (Bücher, Regale, Fotos). Das bisherige Profil heißt „Standard“ und behält alle Daten. Wechseln lädt die App neu; Backups gelten nur für das aktive Profil. Profile lassen sich umbenennen und (nicht das aktive) löschen.
+- Listen-Import kann Bücher direkt einsortieren: je Buch `"shelf": "weiß"` (Teil des Regalnamens), `"fach": 1` (ab 1, Zeile von oben), Reihenfolge = Reihenfolge in der Liste, optional `"anchor": "r"`. Auch bereits vorhandene Bücher werden umsortiert.
+
+## v1.18.0
+- Kopfzeile zeigt „Bibliothek von <Profilname>“.
+- Buch-Dialog: „In anderes Profil geben / zurückgeben“. Quellprofil: Buch bleibt in der Statistik, ist „dauerhaft verliehen“ und belegt keinen Regalplatz/Stapel. Zielprofil: Buch ist „aufbewahrt für <Name>“, zählt nur bei „gelesen“ (nicht bei Bücher gesamt, Stapel, Sortierung). Rückgabe an den Besitzer löscht es beim Verwahrer.
+- Neues Feld „Aufbewahrt für“ im Buch-Dialog.
+
+## v1.18.1
+- Mehrfachauswahl (Bücher → ☑ Auswählen → „👤 In Profil geben“) verschiebt viele Bücher auf einmal in ein anderes Profil. Mit Suche/Filter und „Alle gezeigten“ lassen sich z. B. alle Bücher einer Autorin auf einmal wählen.
