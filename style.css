@@ -259,3 +259,7 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
 .book { position: relative; }
 .fach-in.ruler { background-image: repeating-linear-gradient(to top, transparent 0, transparent calc(var(--ppc5) - 1px), #00000030 calc(var(--ppc5) - 1px), #00000030 var(--ppc5)); position: relative; }
 .ruler-t { position: absolute; left: 2px; font-size: 9px; color: #00000099; transform: translateY(50%); pointer-events: none; z-index: 1; }
+
+.fitrow { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+.fitgrp { display: flex; align-items: center; gap: 6px; }
+.fitbtn { min-width: 52px; min-height: 48px; font-size: 22px; touch-action: none; user-select: none; }

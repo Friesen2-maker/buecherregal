@@ -14,10 +14,43 @@ async function net(url, opts) {
   return fetch(url, opts);
 }
 
+// "21 x 13,5 x 3 cm" / "8.5 x 5.5 x 1 inches" -> {h,w,t} in cm (nur plausible Werte)
+export function parseDims(str) {
+  const m = String(str || '').match(/([\d.,]+)\s*[x×]\s*([\d.,]+)(?:\s*[x×]\s*([\d.,]+))?\s*(cm|centimet\w*|mm|millimet\w*|in|inch\w*)?/i);
+  if (!m) return null;
+  const n = x => (x ? parseFloat(x.replace(',', '.')) : 0);
+  let k = 1; const u = (m[4] || 'cm').toLowerCase();
+  if (u.startsWith('in')) k = 2.54; else if (u.startsWith('mm') || u.startsWith('millimet')) k = 0.1;
+  let [a, b, c] = [n(m[1]) * k, n(m[2]) * k, n(m[3]) * k];
+  if (b > a) [a, b] = [b, a];
+  if (a < 10 || a > 40 || b < 6 || b > 30) return null;
+  return { h: Math.round(a * 10) / 10, w: Math.round(b * 10) / 10, t: c >= 0.3 && c <= 12 ? Math.round(c * 10) / 10 : 0 };
+}
+const formatFrom = s => {
+  const t = String(s || '').toLowerCase();
+  if (!t) return '';
+  if (/klappen/.test(t)) return 'kb';
+  if (/hard|gebunden|leinen|cloth/.test(t)) return 'hc';
+  if (/mass market|pocket|taschenbuch|tb/.test(t)) return 'tb';
+  if (/paper|softcover|broschur|trade/.test(t)) return 'pb';
+  return '';
+};
+async function olDetails(isbn13, out) {
+  try {
+    const r = await net('https://openlibrary.org/api/books?bibkeys=ISBN:' + isbn13 + '&format=json&jscmd=details');
+    if (!r.ok) return;
+    const d = ((await r.json())['ISBN:' + isbn13] || {}).details;
+    if (!d) return;
+    if (!out.dims) { const x = parseDims(d.physical_dimensions); if (x) out.dims = x; }
+    if (!out.formatGuess) out.formatGuess = formatFrom(d.physical_format);
+    if (!out.pages && d.number_of_pages) out.pages = d.number_of_pages;
+  } catch { /* offline */ }
+}
+
 export async function lookupIsbn(isbn13) {
   const out = {
     isbn: isbn13, title: '', authors: '', pages: 0, publisher: '', year: '',
-    coverUrl: '', previewLink: '', dims: null, source: '', description: '',
+    coverUrl: '', previewLink: '', dims: null, formatGuess: '', source: '', description: '',
   };
   try {
     const r = await net('https://www.googleapis.com/books/v1/volumes?q=isbn:' + isbn13 + '&maxResults=3');
@@ -44,6 +77,9 @@ export async function lookupIsbn(isbn13) {
       }
     }
   } catch { /* offline oder gesperrt -> Fallback */ }
+
+  // Maße/Einband von Open Library ergänzen, wenn Google keine Maße kennt
+  if (!out.dims || !out.formatGuess) await olDetails(isbn13, out);
 
   if (!out.title) {
     try {

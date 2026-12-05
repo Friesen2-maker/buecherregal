@@ -20,6 +20,7 @@ const S = {
   urls: new Map(),
   settings: { mode: 'spine', ppc: null, view: 'regal', shelfId: null, lastBackup: 0, genreOrder: [], sortOrder: 'author', newFach: true },
   sortMode: false,
+  fitMode: false,
   wishes: [],
   selected: null,
   query: '',
@@ -98,6 +99,20 @@ const THEMES = { white: 'Weiß', grey: 'Grau / Beton', wood: 'Holz', black: 'Sch
 
 const cmpDe = (a, b) => (a || '').localeCompare(b || '', 'de', { sensitivity: 'base', numeric: true });
 const round1 = n => Math.round(n * 10) / 10;
+// Übernimmt gefundene Maße bzw. den Einband automatisch; ohne Angaben bleibt das Standardmaß des Formats.
+// Gibt 'dims' (echte Maße), 'format' (nur Einband bekannt) oder '' zurück. Selbst gesetzte Maße (measured) bleiben unberührt.
+function applyInfoDims(b, info) {
+  if (b.measured) return '';
+  if (info.dims?.h) {
+    b.heightCm = info.dims.h; if (info.dims.w) b.widthCm = info.dims.w;
+    if (info.dims.t && !b.thicknessFromPhoto) b.thicknessCm = info.dims.t;
+    b.format = 'custom'; b.measured = true;
+    return 'dims';
+  }
+  const f = FORMATS[info.formatGuess];
+  if (f?.h && b.format !== 'custom') { b.format = info.formatGuess; b.heightCm = f.h; b.widthCm = f.w; return 'format'; }
+  return '';
+}
 const estThickness = pages => (pages ? clamp(round1(pages * 0.0075), 0.8, 8) : 2.5);
 
 function newBook() {
@@ -222,7 +237,7 @@ const $ = s => document.querySelector(s);
 function ctx(extra = {}) {
   return {
     ppc: S.settings.ppc, mode: S.settings.mode, capMode: 'spine', showDims: !!S.settings.showDims,
-    selectedId: S.selected, sortMode: S.sortMode,
+    selectedId: S.selected, sortMode: S.sortMode || S.fitMode,
     photo: (b, side) => photoUrl(b.id, side),
     coverFallback, color: defaultColor, ...extra,
   };
@@ -247,7 +262,40 @@ function render() {
   renderSelBar();
 }
 
+let wallRefresh = null;
+const FIT_LIMITS = { heightCm: [8, 40], thicknessCm: [0.3, 12], widthCm: [6, 30] };
+
+// Anpassen-Modus: Buch antippen, Höhe/Dicke/Breite per Pfeiltasten so verändern, bis es dem echten Buch im Regal entspricht
+function fitStep(b, key, delta) {
+  const [lo, hi] = FIT_LIMITS[key];
+  b[key] = clamp(round1((b[key] || 0) + delta + (key === 'thicknessCm' ? 0 : 0)), lo, hi);
+  if (key === 'thicknessCm') b.thicknessFromPhoto = true;
+  b.format = 'custom'; b.measured = true;
+  wallRefresh?.();
+}
+function fitBtn(b, key, delta, label, aria) {
+  let t = null, rep = null;
+  const stop = () => { clearTimeout(t); clearInterval(rep); t = rep = null; saveBook(b); };
+  return h('button', { class: 'btn fitbtn', 'aria-label': aria, onpointerdown: e => {
+    e.preventDefault(); fitStep(b, key, delta);
+    t = setTimeout(() => { rep = setInterval(() => fitStep(b, key, delta), 90); }, 380);
+  }, onpointerup: stop, onpointerleave: () => { if (t || rep) stop(); }, onpointercancel: stop, oncontextmenu: e => e.preventDefault() }, label);
+}
+
 function renderSelBar() {
+  const fb = S.fitMode && S.selected && S.books.find(x => x.id === S.selected);
+  if (fb) {
+    const bar = $('#selbar');
+    bar.replaceChildren(
+      h('div', { class: 'selbar-t' }, h('b', {}, fb.title || '?'), h('span', { class: 'muted small' }, ' – mit den Pfeilen angleichen, bis es dem echten Buch entspricht')),
+      h('div', { class: 'fitrow' },
+        h('div', { class: 'fitgrp' }, h('span', { class: 'small' }, 'Höhe'), fitBtn(fb, 'heightCm', -0.5, '▼', 'niedriger'), fitBtn(fb, 'heightCm', 0.5, '▲', 'höher')),
+        h('div', { class: 'fitgrp' }, h('span', { class: 'small' }, 'Dicke'), fitBtn(fb, 'thicknessCm', -0.2, '◀', 'dünner'), fitBtn(fb, 'thicknessCm', 0.2, '▶', 'dicker')),
+        S.settings.mode === 'cover' ? h('div', { class: 'fitgrp' }, h('span', { class: 'small' }, 'Breite'), fitBtn(fb, 'widthCm', -0.5, '◀', 'schmaler'), fitBtn(fb, 'widthCm', 0.5, '▶', 'breiter')) : null),
+      h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: () => { S.selected = null; render(); } }, 'Nächstes Buch wählen')));
+    bar.classList.add('show');
+    return;
+  }
   const bar = $('#selbar');
   bar.replaceChildren();
   const b = S.sortMode && S.selected && S.books.find(x => x.id === S.selected);
@@ -271,9 +319,9 @@ function viewRegal() {
   zoom.addEventListener('change', saveSettings);
   root.append(h('div', { class: 'toolbar' },
     seg,
-    h('button', { class: 'btn' + (S.sortMode ? ' primary' : ''), onclick: () => { S.sortMode = !S.sortMode; S.selected = null; render(); } }, S.sortMode ? '✔ Fertig' : '↕ Sortieren'),
+    h('button', { class: 'btn' + (S.sortMode ? ' primary' : ''), onclick: () => { S.sortMode = !S.sortMode; S.fitMode = false; S.selected = null; render(); } }, S.sortMode ? '✔ Fertig' : '↕ Sortieren'),
     h('button', { class: 'btn', onclick: openAutoSort }, '⚡ Auto'),
-    h('button', { class: 'btn' + (S.settings.showDims ? ' primary' : ''), title: 'Maße anzeigen', onclick: () => { S.settings.showDims = !S.settings.showDims; saveSettings(); render(); } }, '📏 Maße'),
+    h('button', { class: 'btn' + (S.fitMode ? ' primary' : ''), onclick: () => { S.fitMode = !S.fitMode; S.sortMode = false; S.selected = null; render(); } }, S.fitMode ? '✔ Fertig' : '📐 Größe anpassen'),
     h('label', { class: 'zoom' }, '🔍', zoom)));
 
   {
@@ -297,6 +345,7 @@ function viewRegal() {
     S.shelves.map(sh => chip(sh.name, S.settings.shelfId === sh.id, () => { S.settings.shelfId = sh.id; saveSettings(); render(); })),
     chip('Alle', S.settings.shelfId === 'all', () => { S.settings.shelfId = 'all'; saveSettings(); render(); })));
 
+  if (S.fitMode) root.append(h('div', { class: 'hint' }, 'Tippe ein Buch an und gleiche Höhe und Dicke mit den Pfeilen an dein echtes Regal an – Pfeil gedrückt halten geht schneller. Das Regal zeigt die Änderung sofort. Tipp: Vergleiche ein Buch mit seinem Nachbarn, so wie im echten Regal.'));
   if (S.sortMode && S.books.length) root.append(h('div', { class: 'hint' }, 'Buch mit dem Finger ziehen und ablegen (auch zwischen Bücher oder auf den Stapel) – oder antippen und dann das Ziel antippen.'));
   if (!S.books.length) {
     root.append(h('div', { class: 'hint' }, 'Noch keine Bücher. Tippe unten rechts auf „+“, scanne die ISBN auf der Buchrückseite und fotografiere dann Rücken, Farbschnitt, Cover und Rückseite.'));
@@ -309,6 +358,7 @@ function viewRegal() {
     list.filter(Boolean).forEach(sh => wall.append(renderRegal(sh, fachLists(sh), ctx())));
   };
   refreshWall();
+  wallRefresh = refreshWall;
   wall.addEventListener('click', onShelfClick);
   root.append(wall);
 
@@ -470,6 +520,7 @@ function enableDrag(wall, stackBox) {
 async function onShelfClick(ev) {
   const bookEl = ev.target.closest('.book');
   const fachEl = ev.target.closest('.fach');
+  if (S.fitMode) { if (bookEl) { S.selected = S.selected === bookEl.dataset.id ? null : bookEl.dataset.id; render(); } return; }
   if (!S.sortMode) { if (bookEl) openBook(bookEl.dataset.id); return; }
   if (bookEl) {
     const id = bookEl.dataset.id;
@@ -764,11 +815,9 @@ function bookSheet(draft, isNew, opts = {}) {
     if (info.previewLink) draft.previewLink = info.previewLink;
     if (info.description && !draft.blurb) draft.blurb = info.description;
     if (info.coverUrl) draft.coverUrl = info.coverUrl;
-    if (info.dims) {
-      draft.format = 'custom'; draft.heightCm = info.dims.h;
-      if (info.dims.w) draft.widthCm = info.dims.w;
-      if (info.dims.t && !draft.thicknessFromPhoto) draft.thicknessCm = info.dims.t;
-    }
+    const how = applyInfoDims(draft, info);
+    if (how === 'dims') status.textContent += ` Maße ${fmtCm(draft.heightCm)} × ${fmtCm(draft.widthCm)} cm übernommen.`;
+    else if (how === 'format') status.textContent += ' Einband erkannt, Standardmaß verwendet.';
     build();
     const good = await bestCover(isbn, info.coverUrl);
     if (good) { draft.coverUrl = good; build(); }
@@ -1290,6 +1339,7 @@ async function importBookList(text) {
       }
     } catch { /* offline: Buch trotzdem anlegen */ }
     if (b.pages) b.thicknessCm = estThickness(b.pages);
+    if (info) applyInfoDims(b, info);
     b.order = S.books.length;
     S.books.push(b);
     keysOf(b).forEach(k => have.add(k));
@@ -1654,6 +1704,27 @@ function formatsCard() {
   return card;
 }
 
+// Für alle Bücher ohne erfasste Maße online nach Maßen/Einband suchen (verbraucht etwas Datenvolumen)
+async function autoDimsAll() {
+  const todo = physBooks().filter(b => !b.measured && normalizeIsbn(b.isbn));
+  if (!todo.length) { toast('Keine Bücher mit ISBN ohne Maße.'); return; }
+  if (!(await confirmDlg(`${todo.length} Bücher online nach Maßen und Einband durchsuchen? Das braucht etwa ${Math.max(1, Math.round(todo.length * 15 / 1000 * 10) / 10)} MB Daten.`, 'Starten'))) return;
+  let dims = 0, fmt = 0, none = 0;
+  const msg = toastKeep('Suche läuft …');
+  for (let i = 0; i < todo.length; i++) {
+    msg.textContent = `Maße suchen ${i + 1} / ${todo.length} …`;
+    const b = todo[i];
+    try {
+      const info = await lookupIsbn(normalizeIsbn(b.isbn));
+      const how = applyInfoDims(b, info);
+      if (how === 'dims') dims++; else if (how === 'format') fmt++; else none++;
+      if (how) await saveBook(b);
+    } catch { none++; }
+  }
+  msg.remove(); render();
+  toast(`${dims} mit echten Maßen, ${fmt} nur Einband erkannt, ${none} bleiben beim Standardmaß.`, 6000);
+}
+
 function dataCard() {
   const c = conn();
   const kind = !c ? 'unbekannt' : c.type === 'cellular' ? 'Mobilfunk' : c.type === 'wifi' ? 'WLAN' : c.saveData ? 'Datensparmodus des Handys' : 'unbekannt';
@@ -1698,6 +1769,7 @@ function viewMore() {
   });
   root.append(
     statsCard(), formatsCard(), seriesCard(), dataCard(),
+    h('div', { class: 'card' }, h('h3', {}, '📐 Maße automatisch'), h('div', { class: 'muted small' }, 'Holt bei Büchern mit ISBN die echten Maße bzw. den Einband (Taschenbuch, Hardcover …) aus dem Internet. Was nicht gefunden wird, behält das Standardmaß des Formats; eigene Anpassungen bleiben unverändert.'), h('button', { class: 'btn', onclick: autoDimsAll }, 'Fehlende Maße ergänzen')),
     h('div', { class: 'card' }, h('h3', {}, '🧹 Doppelte Bücher'), h('div', { class: 'muted small' }, 'Findet Bücher, die mehrfach angelegt sind (gleiche ISBN oder gleicher Titel und Autor:in), und führt sie zusammen.'), h('button', { class: 'btn', onclick: openDuplicates }, 'Doppelte suchen')),
     h('div', { class: 'card' },
       h('h3', {}, 'Bücherliste importieren'),
@@ -1782,7 +1854,7 @@ async function init() {
   }
   await saveSettings();
   document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
-    S.settings.view = b.dataset.view; S.sortMode = false; S.selected = null; saveSettings(); render();
+    S.settings.view = b.dataset.view; S.sortMode = false; S.fitMode = false; S.selected = null; saveSettings(); render();
   }));
   render();
   navigator.storage?.persist?.().catch(() => {});
