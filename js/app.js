@@ -119,7 +119,7 @@ function newBook() {
   return {
     id: uid(), isbn: '', title: '', authors: '', series: '', seriesNo: 0, genre: '', pages: 0,
     format: 'kb', heightCm: 20.5, widthCm: 13.5, thicknessCm: 2.5, thicknessFromPhoto: false,
-    display: null, coverUrl: '', previewLink: '', color: null, notes: '', read: false, rating: 0, review: '', readDate: '', lent: null, print: true, ebook: false, audio: false, reader: '', blurb: '', measured: false,
+    display: null, coverUrl: '', previewLink: '', color: null, notes: '', read: false, rating: 0, review: '', readDate: '', lent: null, print: true, ebook: false, audio: false, reader: '', blurb: '', publisher: '', measured: false,
     shelfId: null, fach: null, order: 0, added: Date.now(),
   };
 }
@@ -570,7 +570,7 @@ function viewBooks() {
       if (S.statusFilter === 'audio' && !b.audio) return false;
       if (S.statusFilter === 'digital' && !isDigital(b)) return false;
       if (!ql) return true;
-      return [b.title, b.authors, b.series, b.isbn, b.genre].some(x => (x || '').toLowerCase().includes(ql));
+      return [b.title, b.authors, b.series, b.isbn, b.genre, b.publisher].some(x => (x || '').toLowerCase().includes(ql));
     });
     arr.sort((a, b) => S.listSort === 'rating' ? (b.rating || 0) - (a.rating || 0) || cmpDe(a.title, b.title) : S.listSort === 'added' ? b.added - a.added : S.listSort === 'author' ? cmpDe(a.authors, b.authors) || cmpDe(a.title, b.title) : cmpDe(a.title, b.title));
     count.textContent = `${arr.length} von ${S.books.length} Büchern`;
@@ -684,7 +684,7 @@ function randomBook() {
     setChildren(body,
       h('div', { class: 'rand' },
         h('div', { class: 'thumb big', style: { background: defaultColor(b) } }, url ? h('img', { src: url, alt: '' }) : null),
-        h('div', { class: 'rand-t' }, h('b', {}, b.title), h('div', { class: 'muted' }, b.authors || ''), h('div', { class: 'muted small' }, [b.series ? `${b.series}${b.seriesNo ? ' #' + b.seriesNo : ''}` : '', b.genre, b.pages ? b.pages + ' Seiten' : ''].filter(Boolean).join(' · ')), h('div', { class: 'small' }, '📍 ' + locationLabel(b)))),
+        h('div', { class: 'rand-t' }, h('b', {}, b.title), h('div', { class: 'muted' }, b.authors || ''), h('div', { class: 'muted small' }, [b.series ? `${b.series}${b.seriesNo ? ' #' + b.seriesNo : ''}` : '', b.publisher, b.genre, b.pages ? b.pages + ' Seiten' : ''].filter(Boolean).join(' · ')), h('div', { class: 'small' }, '📍 ' + locationLabel(b)))),
       h('div', { class: 'muted small' }, `Zufällig aus ${pool.length} ungelesenen Büchern.`));
   };
   const s = sheet({ title: '🎲 Was lese ich als Nächstes?', body, actions: [
@@ -814,6 +814,7 @@ function bookSheet(draft, isNew, opts = {}) {
     if (info.pages) { draft.pages = info.pages; if (!draft.thicknessFromPhoto) draft.thicknessCm = estThickness(info.pages); }
     if (info.previewLink) draft.previewLink = info.previewLink;
     if (info.description && !draft.blurb) draft.blurb = info.description;
+    if (info.publisher && !draft.publisher) draft.publisher = info.publisher;
     if (info.coverUrl) draft.coverUrl = info.coverUrl;
     const how = applyInfoDims(draft, info);
     if (how === 'dims') status.textContent += ` Maße ${fmtCm(draft.heightCm)} × ${fmtCm(draft.widthCm)} cm übernommen.`;
@@ -939,6 +940,7 @@ function bookSheet(draft, isNew, opts = {}) {
       status,
       field('Titel', text('title', { placeholder: 'Titel' })),
       field('Autor:in', text('authors', { placeholder: 'Vorname Nachname' })),
+      field('Verlag', text('publisher', { placeholder: 'z. B. Heyne, Lyx, dtv' })),
       h('div', { class: 'row' },
         field('Reihe', text('series', { placeholder: 'z. B. Culpa' })),
         field('Band', h('input', { class: 'in', type: 'number', inputmode: 'numeric', value: draft.seriesNo || '', oninput: e => { draft.seriesNo = num(e.target.value); } }))),
@@ -1336,6 +1338,7 @@ async function importBookList(text) {
         if (!b.pages && info.pages) b.pages = info.pages;
         if (info.previewLink) b.previewLink = info.previewLink;
         if (info.coverUrl) b.coverUrl = info.coverUrl;
+        if (info.publisher && !b.publisher) b.publisher = info.publisher;
       }
     } catch { /* offline: Buch trotzdem anlegen */ }
     if (b.pages) b.thicknessCm = estThickness(b.pages);
@@ -1706,9 +1709,9 @@ function formatsCard() {
 
 // Für alle Bücher ohne erfasste Maße online nach Maßen/Einband suchen (verbraucht etwas Datenvolumen)
 async function autoDimsAll() {
-  const todo = physBooks().filter(b => !b.measured && normalizeIsbn(b.isbn));
+  const todo = physBooks().filter(b => (!b.measured || !b.publisher) && normalizeIsbn(b.isbn));
   if (!todo.length) { toast('Keine Bücher mit ISBN ohne Maße.'); return; }
-  if (!(await confirmDlg(`${todo.length} Bücher online nach Maßen und Einband durchsuchen? Das braucht etwa ${Math.max(1, Math.round(todo.length * 15 / 1000 * 10) / 10)} MB Daten.`, 'Starten'))) return;
+  if (!(await confirmDlg(`${todo.length} Bücher online nach Verlag, Maßen und Einband durchsuchen? Das braucht etwa ${Math.max(1, Math.round(todo.length * 15 / 1000 * 10) / 10)} MB Daten.`, 'Starten'))) return;
   let dims = 0, fmt = 0, none = 0;
   const msg = toastKeep('Suche läuft …');
   for (let i = 0; i < todo.length; i++) {
@@ -1716,6 +1719,7 @@ async function autoDimsAll() {
     const b = todo[i];
     try {
       const info = await lookupIsbn(normalizeIsbn(b.isbn));
+      if (info.publisher && !b.publisher) { b.publisher = info.publisher; await saveBook(b); }
       const how = applyInfoDims(b, info);
       if (how === 'dims') dims++; else if (how === 'format') fmt++; else none++;
       if (how) await saveBook(b);
@@ -1769,7 +1773,7 @@ function viewMore() {
   });
   root.append(
     statsCard(), formatsCard(), seriesCard(), dataCard(),
-    h('div', { class: 'card' }, h('h3', {}, '📐 Maße automatisch'), h('div', { class: 'muted small' }, 'Holt bei Büchern mit ISBN die echten Maße bzw. den Einband (Taschenbuch, Hardcover …) aus dem Internet. Was nicht gefunden wird, behält das Standardmaß des Formats; eigene Anpassungen bleiben unverändert.'), h('button', { class: 'btn', onclick: autoDimsAll }, 'Fehlende Maße ergänzen')),
+    h('div', { class: 'card' }, h('h3', {}, '📐 Maße automatisch'), h('div', { class: 'muted small' }, 'Holt bei Büchern mit ISBN den Verlag und die echten Maße bzw. den Einband (Taschenbuch, Hardcover …) aus dem Internet. Was nicht gefunden wird, behält das Standardmaß des Formats; eigene Anpassungen bleiben unverändert.'), h('button', { class: 'btn', onclick: autoDimsAll }, 'Fehlende Maße ergänzen')),
     h('div', { class: 'card' }, h('h3', {}, '🧹 Doppelte Bücher'), h('div', { class: 'muted small' }, 'Findet Bücher, die mehrfach angelegt sind (gleiche ISBN oder gleicher Titel und Autor:in), und führt sie zusammen.'), h('button', { class: 'btn', onclick: openDuplicates }, 'Doppelte suchen')),
     h('div', { class: 'card' },
       h('h3', {}, 'Bücherliste importieren'),
