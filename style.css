@@ -251,3 +251,6 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
 .cover-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .cover-opt { background: #ffffff0f; border: 1px solid #ffffff22; border-radius: 6px; padding: 6px; display: flex; flex-direction: column; gap: 4px; align-items: center; color: inherit; cursor: pointer; }
 .cover-opt img { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 3px; background: #333; }
+
+.serie-box { background: #ffffff0a; display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.srow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: space-between; }

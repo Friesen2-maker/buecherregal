@@ -3,7 +3,7 @@ import { VERSION } from './version.js';
 import { h, setChildren, uid, clamp, fmtCm, num, normalizeIsbn, thaliaUrl, amazonUrl, amazonReviewsUrl, avgColor, blobToDataURL, dataURLToBlob, byOrder } from './util.js';
 import { db } from './db.js';
 import { toast, toastKeep, sheet, confirmDlg } from './ui.js';
-import { lookupIsbn, fetchCoverBlob, searchBook, searchAuthor, bestCover, coverChoices } from './meta.js';
+import { lookupIsbn, fetchCoverBlob, searchBook, searchAuthor, searchSeries, bestCover, coverChoices, setNetGuard } from './meta.js';
 import { scanBarcode, scannerSupported } from './scan.js';
 import { readIsbnsFromPhoto } from './ocr.js';
 import { playIntro } from './intro.js';
@@ -700,6 +700,8 @@ function openBook(id) {
 }
 
 // ---------------------------------------------------------------- Buch-Dialog
+const seriesKnown = new Map();
+
 function bookSheet(draft, isNew, opts = {}) {
   let saved = false;
   const status = h('div', { class: 'muted small status' });
@@ -740,6 +742,43 @@ function bookSheet(draft, isNew, opts = {}) {
       draft.color = await avgColor(blob);
       build();
     }
+  }
+
+  function seriesBlock() {
+    const name = (draft.series || '').trim();
+    if (!name) return null;
+    const key = name.toLowerCase();
+    const nums = new Map();
+    S.books.filter(b => b.id !== draft.id && (b.series || '').trim().toLowerCase() === key && b.seriesNo > 0).forEach(b => nums.set(b.seriesNo, b.title));
+    if (draft.seriesNo > 0) nums.set(draft.seriesNo, draft.title || '(dieses Buch)');
+    const known = seriesKnown.get(key) || [];
+    const top = Math.max(0, ...nums.keys(), ...known.map(k => k.no));
+    const onList = (t, i) => S.wishes.some(w => w.title === t || (i && normalizeIsbn(w.isbn) === i));
+    const wish = async (t, a, i, c, btn) => {
+      if (onList(t, i)) { toast('Steht schon auf dem Wunschzettel.'); return; }
+      S.wishes.unshift({ ...newWish(), title: t, authors: a || draft.authors || '', isbn: i || '', coverUrl: c || '' });
+      await saveWishes(); btn.disabled = true; btn.textContent = '✓'; toast('→ Wunschzettel');
+    };
+    const rows = [];
+    for (let n = 1; n <= top; n++) {
+      if (nums.has(n)) { rows.push(h('div', { class: 'srow' }, h('span', {}, `✓ Band ${n}`), h('span', { class: 'muted small' }, nums.get(n)))); continue; }
+      const k = known.find(x => x.no === n);
+      const t = k ? k.title : `${name} – Band ${n}`;
+      rows.push(h('div', { class: 'srow' }, h('span', { class: 'lent-t' }, `✗ Band ${n} fehlt`), h('span', { class: 'muted small' }, k ? k.title : ''),
+        h('button', { class: 'btn small', onclick: e => wish(t, k?.authors, k?.isbn, k?.coverUrl, e.target) }, '+ Wunsch')));
+    }
+    const extra = known.filter(k => !k.no).filter(k => ![...nums.values()].some(t => (t || '').toLowerCase() === k.title.toLowerCase()));
+    return h('div', { class: 'card serie-box' },
+      h('div', {}, h('b', {}, '📚 Reihe: ' + name), h('span', { class: 'muted small' }, ` · ${nums.size} Bände vorhanden`)),
+      rows.length ? rows : h('div', { class: 'muted small' }, 'Trage oben die Bandnummer ein, dann siehst du hier Lücken.'),
+      extra.length ? [h('div', { class: 'muted small' }, 'Weitere Titel (ohne erkennbare Bandnummer):'), ...extra.map(k => h('div', { class: 'srow' }, h('span', { class: 'small' }, k.title), h('button', { class: 'btn small', onclick: e => wish(k.title, k.authors, k.isbn, k.coverUrl, e.target) }, '+ Wunsch')))] : null,
+      h('button', { class: 'btn small', onclick: async e => {
+        e.target.disabled = true; e.target.textContent = 'Suche läuft …';
+        const list = await searchSeries(name, draft.authors);
+        seriesKnown.set(key, list); build();
+        toast(list.length ? `${list.length} Titel gefunden.` : 'Online nichts gefunden (oder offline).');
+      } }, '🔎 Weitere Bände online suchen'),
+      h('div', { class: 'muted small' }, 'Die Online-Suche ist unvollständig. Erkennt sie keine Bandnummern, werden nur Lücken bis zum höchsten Band angezeigt.'));
   }
 
   async function pickCover() {
@@ -841,6 +880,7 @@ function bookSheet(draft, isNew, opts = {}) {
       field('Anzeige im Regal', h('select', { class: 'in', onchange: e => { draft.display = e.target.value || null; } },
         [['', 'Standard (nach gewählter Ansicht)'], ['spine', 'Immer Rücken'], ['edge', 'Immer Farbschnitt'], ['cover', 'Cover nach vorn'], ['back', 'Rückseite nach vorn']]
           .map(([v, l]) => h('option', { value: v, selected: (draft.display || '') === v }, l)))),
+      seriesBlock(),
       h('h3', {}, 'Leseprobe'),
       readLinks(),
       h('h3', {}, 'Cover & Klappentext'),
@@ -1219,9 +1259,10 @@ function openWishAdd() {
 
 // ISBN aus gedrucktem Text (z. B. „Weitere Titel der Reihe“) per Foto lesen
 async function isbnTextFlow(mode) {
+  if (!(await ocrAllowed())) return;
   const f = await pickFile(true);
   if (!f) return;
-  const st = toastKeep('Texterkennung läuft … (beim ersten Mal wird sie geladen, ca. 10 MB)');
+  const st = toastKeep('Texterkennung läuft … (beim ersten Mal wird sie geladen, ca. 7 MB)');
   let res;
   try { res = await readIsbnsFromPhoto(f, m => { st.textContent = m; }); } catch (e) { st.remove(); toast('Texterkennung fehlgeschlagen: ' + (e.message || e), 4500); return; }
   st.remove();
@@ -1507,6 +1548,20 @@ function formatsCard() {
   return card;
 }
 
+function dataCard() {
+  const c = conn();
+  const kind = !c ? 'unbekannt' : c.type === 'cellular' ? 'Mobilfunk' : c.type === 'wifi' ? 'WLAN' : c.saveData ? 'Datensparmodus des Handys' : 'unbekannt';
+  return h('div', { class: 'card' },
+    h('h3', {}, '📶 Datenverbrauch'),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: S.settings.wifiOnly !== false, onchange: async e => { S.settings.wifiOnly = e.target.checked; await saveSettings(); } }), ' Im Mobilfunknetz vorher nachfragen'),
+    h('div', { class: 'muted small' }, 'Aktuelle Verbindung: ' + kind + (c ? '' : ' (dieser Browser meldet sie nicht – dann wird nicht nachgefragt)')),
+    h('ul', { class: 'tips' },
+      h('li', {}, 'Ohne Internet laufen: Regal, Sortieren, Fotos, Scanner, Rezensionen, Statistik, Backup.'),
+      h('li', {}, 'Nur dann Daten: ISBN-Abruf und Cover (ca. 20–100 KB pro Buch), Online-Suche nach Autor:in/Reihe, Cover-Auswahl (bis ca. 1 MB), Bücherliste importieren (mehrere MB bei vielen Büchern).'),
+      h('li', {}, 'Einmalig ca. 7 MB: Texterkennung für ISBN aus Buchfotos. Danach gespeichert.'),
+      h('li', {}, 'Die App selbst wird nur bei einer neuen Version neu geladen (ca. 0,5 MB). Bereits geladene Cover bleiben gespeichert.')));
+}
+
 function viewMore() {
   const root = h('div', { class: 'view' });
   const storage = h('div', { class: 'muted small' }, 'Speicher wird geprüft …');
@@ -1536,7 +1591,7 @@ function viewMore() {
     imp2.value = '';
   });
   root.append(
-    statsCard(), formatsCard(), seriesCard(),
+    statsCard(), formatsCard(), seriesCard(), dataCard(),
     h('div', { class: 'card' },
       h('h3', {}, 'Bücherliste importieren'),
       h('p', { class: 'muted small' }, 'Fügt Bücher aus einer Listen-Datei (.json) hinzu, ohne vorhandene Daten zu ersetzen. Fehlende ISBNs, Seitenzahlen und Cover werden online gesucht (Internet nötig). Die Bücher landen auf dem Stapel.'),
@@ -1568,7 +1623,7 @@ function viewMore() {
       h('div', { class: 'row wrap' },
         h('span', { class: 'muted small' }, 'Installierte Version: ' + VERSION),
         h('button', { class: 'btn small', onclick: async () => {
-          try { (await navigator.serviceWorker?.getRegistrations?.() || []).forEach(r => r.unregister()); (await caches.keys()).forEach(k => caches.delete(k)); } catch { /* egal */ }
+          try { (await navigator.serviceWorker?.getRegistrations?.() || []).forEach(r => r.unregister()); (await caches.keys()).filter(k => k.startsWith('buecherregal-v')).forEach(k => caches.delete(k)); } catch { /* egal */ }
           toast('Cache geleert – App wird neu geladen …'); setTimeout(() => location.reload(), 600);
         } }, '⟳ Update erzwingen')),
       h('div', { class: 'muted small' }, `CLYDS Bücherregal ${VERSION}. Buchdaten: Google Books / Open Library. Leseproben öffnen die Seite bei Thalia oder Amazon.`)));
@@ -1576,6 +1631,27 @@ function viewMore() {
 }
 
 // ---------------------------------------------------------------- Start
+// ---------------------------------------------------------------- Datensparen
+const conn = () => navigator.connection || null;
+const onCellular = () => { const c = conn(); return !!c && (c.type === 'cellular' || c.saveData === true); };
+let netAsk = { until: 0, ok: false, pending: null };
+async function netGuard() {
+  if (navigator.onLine === false) return false;
+  if (S.settings.wifiOnly === false || !onCellular()) return true;
+  if (Date.now() < netAsk.until) return netAsk.ok;
+  if (!netAsk.pending) {
+    netAsk.pending = confirmDlg('Du bist im Mobilfunknetz. Die App möchte Buchdaten oder Cover aus dem Internet holen (meist unter 1 MB). Jetzt Datenvolumen nutzen?', 'Ja, einmalig', false)
+      .then(ok => { netAsk = { until: Date.now() + (ok ? 10 : 2) * 60 * 1000, ok, pending: null }; if (!ok) toast('Übersprungen – wird im WLAN nachgeholt.'); return ok; });
+  }
+  return netAsk.pending;
+}
+setNetGuard(netGuard);
+const ocrCached = async () => { try { return !!(await caches.match('./vendor/ocr/eng.traineddata.gz', { ignoreSearch: true })); } catch { return false; } };
+async function ocrAllowed() {
+  if (await ocrCached()) return true;
+  return confirmDlg('Die Texterkennung lädt beim ersten Mal ca. 7 MB herunter und bleibt danach gespeichert. ' + (onCellular() ? 'Du bist gerade im Mobilfunknetz – besser im WLAN. ' : '') + 'Jetzt laden?', 'Laden', false);
+}
+
 async function init() {
   try {
     if (!sessionStorage.getItem('br-intro') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {

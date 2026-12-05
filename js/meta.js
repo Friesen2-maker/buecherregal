@@ -6,13 +6,21 @@ function parseCm(v) {
   return m ? parseFloat(m[0]) : 0;
 }
 
+// Alle Internetzugriffe laufen über net(): so kann die App bei Mobilfunk nachfragen (Datensparen)
+let guard = async () => true;
+export const setNetGuard = f => { guard = f; };
+async function net(url, opts) {
+  if (!(await guard())) throw new Error('Internetzugriff nicht erlaubt');
+  return fetch(url, opts);
+}
+
 export async function lookupIsbn(isbn13) {
   const out = {
     isbn: isbn13, title: '', authors: '', pages: 0, publisher: '', year: '',
     coverUrl: '', previewLink: '', dims: null, source: '', description: '',
   };
   try {
-    const r = await fetch('https://www.googleapis.com/books/v1/volumes?q=isbn:' + isbn13 + '&maxResults=3');
+    const r = await net('https://www.googleapis.com/books/v1/volumes?q=isbn:' + isbn13 + '&maxResults=3');
     if (r.ok) {
       const j = await r.json();
       const it = (j.items || [])[0];
@@ -39,7 +47,7 @@ export async function lookupIsbn(isbn13) {
 
   if (!out.title) {
     try {
-      const r = await fetch('https://openlibrary.org/api/books?bibkeys=ISBN:' + isbn13 + '&format=json&jscmd=data');
+      const r = await net('https://openlibrary.org/api/books?bibkeys=ISBN:' + isbn13 + '&format=json&jscmd=data');
       if (r.ok) {
         const j = await r.json();
         const v = j['ISBN:' + isbn13];
@@ -62,7 +70,8 @@ export async function lookupIsbn(isbn13) {
 const cleanText = t => String(t || '').replace(/<br\s*\/?>|<\/p>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 
 // Prüft, ob unter der Adresse wirklich ein Bild (nicht nur ein Platzhalter) liegt
-export function imageOk(url, minW = 80) {
+export async function imageOk(url, minW = 80) {
+  if (!(await guard())) return false;
   return new Promise(res => {
     const im = new Image();
     const t = setTimeout(() => { im.src = ''; res(false); }, 7000);
@@ -94,7 +103,7 @@ export async function coverChoices(isbn13, title, authors) {
     const surname = norm((authors || '').split(',')[0]).split(' ').pop();
     if (title) qs.push('intitle:' + encodeURIComponent('"' + title.split(/[:(]/)[0].trim() + '"') + (surname ? '+inauthor:' + encodeURIComponent(surname) : ''));
     for (const q of qs) {
-      const r = await fetch('https://www.googleapis.com/books/v1/volumes?q=' + q + '&maxResults=12&printType=books');
+      const r = await net('https://www.googleapis.com/books/v1/volumes?q=' + q + '&maxResults=12&printType=books');
       if (!r.ok) continue;
       const j = await r.json();
       for (const it of j.items || []) {
@@ -113,7 +122,7 @@ export async function coverChoices(isbn13, title, authors) {
 export async function fetchCoverBlob(url) {
   if (!url) return null;
   try {
-    const r = await fetch(url, { mode: 'cors' });
+    const r = await net(url, { mode: 'cors' });
     if (!r.ok) return null;
     const b = await r.blob();
     if (!b.type.startsWith('image/') || b.size < 2500) return null;
@@ -132,7 +141,7 @@ export async function searchBook(title, authors) {
   const authOk = a => !surname || norm(a).includes(surname);
   try {
     const q = 'intitle:' + encodeURIComponent('"' + title + '"') + (surname ? '+inauthor:' + encodeURIComponent(surname) : '');
-    const r = await fetch('https://www.googleapis.com/books/v1/volumes?q=' + q + '&maxResults=10&printType=books');
+    const r = await net('https://www.googleapis.com/books/v1/volumes?q=' + q + '&maxResults=10&printType=books');
     if (r.ok) {
       const j = await r.json();
       let best = null;
@@ -154,7 +163,7 @@ export async function searchBook(title, authors) {
     }
   } catch { /* offline */ }
   try {
-    const r = await fetch('https://openlibrary.org/search.json?limit=8&fields=title,author_name,isbn,number_of_pages_median&title=' + encodeURIComponent(title) + (surname ? '&author=' + encodeURIComponent(surname) : ''));
+    const r = await net('https://openlibrary.org/search.json?limit=8&fields=title,author_name,isbn,number_of_pages_median&title=' + encodeURIComponent(title) + (surname ? '&author=' + encodeURIComponent(surname) : ''));
     if (r.ok) {
       const j = await r.json();
       for (const d of j.docs || []) {
@@ -176,7 +185,7 @@ export async function searchAuthor(name) {
   const out = new Map();
   for (const lang of ['de', '']) {
     try {
-      const r = await fetch('https://www.googleapis.com/books/v1/volumes?q=' + encodeURIComponent('inauthor:"' + name + '"') + '&maxResults=40&printType=books&orderBy=relevance' + (lang ? '&langRestrict=' + lang : ''));
+      const r = await net('https://www.googleapis.com/books/v1/volumes?q=' + encodeURIComponent('inauthor:"' + name + '"') + '&maxResults=40&printType=books&orderBy=relevance' + (lang ? '&langRestrict=' + lang : ''));
       if (!r.ok) continue;
       const j = await r.json();
       for (const it of j.items || []) {
@@ -195,4 +204,32 @@ export async function searchAuthor(name) {
     } catch { /* offline */ }
   }
   return [...out.values()];
+}
+
+// Weitere Bände einer Reihe (Google Books; nur mit ISBN-13, nach Titel/Untertitel gefiltert, Treffer können unvollständig sein)
+export async function searchSeries(series, authors) {
+  const sn = norm(series);
+  if (!sn) return [];
+  const surname = norm((authors || '').split(',')[0]).split(' ').pop();
+  const out = new Map();
+  try {
+    const q = encodeURIComponent('"' + series + '"') + (surname ? '+inauthor:' + encodeURIComponent(surname) : '');
+    const r = await net('https://www.googleapis.com/books/v1/volumes?q=' + q + '&maxResults=40&printType=books&langRestrict=de');
+    if (r.ok) {
+      const j = await r.json();
+      for (const it of j.items || []) {
+        const v = it.volumeInfo || {};
+        const id13 = (v.industryIdentifiers || []).find(x => x.type === 'ISBN_13');
+        if (!id13 || !v.title) continue;
+        const full = norm(v.title + ' ' + (v.subtitle || ''));
+        if (!full.includes(sn) && !norm(v.description || '').includes(sn)) continue;
+        const m = (v.title + ' ' + (v.subtitle || '')).match(/(?:band|bd\.?|teil|#|vol\.?)\s*(\d{1,2})\b/i);
+        const key = norm(v.title.split(/[:(]/)[0]);
+        if (out.has(key)) continue;
+        out.set(key, { isbn: id13.identifier, title: v.title, authors: (v.authors || []).join(', '), no: m ? +m[1] : 0, pages: v.pageCount || 0,
+          coverUrl: v.imageLinks && it.id ? 'https://books.google.com/books/content?id=' + it.id + '&printsec=frontcover&img=1&zoom=1' : '' });
+      }
+    }
+  } catch { /* offline */ }
+  return [...out.values()].sort((a, b) => (a.no || 99) - (b.no || 99));
 }
