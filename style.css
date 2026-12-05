@@ -193,3 +193,6 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
 .check input { width: 22px; height: 22px; }
 
 .fach-gap { flex: 1 1 0; min-width: 0; align-self: stretch; }
+
+.topbar { display: flex; align-items: baseline; gap: 8px; }
+.ver { font-size: 11px; opacity: .6; margin-left: auto; }

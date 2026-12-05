@@ -181,6 +181,7 @@ function render() {
   const wl = wallOld ? wallOld.scrollLeft : 0, wt = wallOld ? wallOld.scrollTop : 0;
   main.replaceChildren();
   const v = S.settings.view;
+  $('#ver').textContent = 'v' + VERSION;
   $('#title').textContent = { regal: 'Mein Bücherregal', books: 'Bücher', regale: 'Regale', more: 'Mehr' }[v];
   main.append(v === 'regal' ? viewRegal() : v === 'books' ? viewBooks() : v === 'regale' ? viewShelves() : viewMore());
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
@@ -381,7 +382,7 @@ function enableDrag(wall, stackBox) {
     const d = drag;
     cleanupPress();
     if (!d) return;
-    suppressUntil = Date.now() + 350;
+    suppressUntil = Date.now() + 250;
     const t = d.tgt;
     endDrag(d);
     if (t && t.stack) { await placeBook(d.id, null, null); }
@@ -389,7 +390,7 @@ function enableDrag(wall, stackBox) {
     else return;
     S.selected = null; render();
   }
-  function cancel() { const d = drag; cleanupPress(); if (d) { suppressUntil = Date.now() + 350; endDrag(d); } }
+  function cancel() { const d = drag; cleanupPress(); if (d) { suppressUntil = Date.now() + 250; endDrag(d); } }
   function endDrag(d) {
     cancelAnimationFrame(raf);
     d.ghost.remove(); d.line?.remove(); d.src.classList.remove('dragging-src');
@@ -995,6 +996,12 @@ function viewMore() {
         h('li', {}, 'Aus dem Rückenfoto berechnet die App die Buchdicke, aus dem Cover die Breite – so stimmen die Fachbreiten.'))),
     h('div', { class: 'card' },
       h('h3', {}, 'Über'),
+      h('div', { class: 'row wrap' },
+        h('span', { class: 'muted small' }, 'Installierte Version: ' + VERSION),
+        h('button', { class: 'btn small', onclick: async () => {
+          try { (await navigator.serviceWorker?.getRegistrations?.() || []).forEach(r => r.unregister()); (await caches.keys()).forEach(k => caches.delete(k)); } catch { /* egal */ }
+          toast('Cache geleert – App wird neu geladen …'); setTimeout(() => location.reload(), 600);
+        } }, '⟳ Update erzwingen')),
       h('div', { class: 'muted small' }, `Bücherregal ${VERSION}. Buchdaten: Google Books / Open Library. Leseproben öffnen die Seite bei Thalia oder Amazon.`)));
   return root;
 }

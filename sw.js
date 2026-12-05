@@ -1,5 +1,5 @@
 // Service Worker: App funktioniert offline. Strategie: erst Cache, im Hintergrund aktualisieren.
-const CACHE = 'buecherregal-v1.4.0';
+const CACHE = 'buecherregal-v1.4.1';
 const ASSETS = [
   './', './index.html', './style.css', './manifest.webmanifest',
   './js/app.js', './js/util.js', './js/db.js', './js/ui.js', './js/geom.js', './js/meta.js',
@@ -22,10 +22,15 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return; // API- und Bildanfragen nicht anfassen
+  // Netzwerk zuerst (immer die neueste Version, wenn online), sonst Cache
   e.respondWith(
     caches.open(CACHE).then(async cache => {
-      const hit = await cache.match(req, { ignoreSearch: true });
-      const net = fetch(req).then(res => { if (res.ok) cache.put(req, res.clone()); return res; }).catch(() => null);
-      return hit || (await net) || cache.match('./index.html');
+      try {
+        const res = await fetch(req, { cache: 'no-cache' });
+        if (res.ok) cache.put(req, res.clone());
+        return res;
+      } catch {
+        return (await cache.match(req, { ignoreSearch: true })) || cache.match('./index.html');
+      }
     }));
 });
