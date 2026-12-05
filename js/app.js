@@ -1,0 +1,818 @@
+// Bücherregal – Hauptprogramm: Zustand, Ansichten, Buch-Dialog, Regal-Editor, Sortierung, Backup
+import { h, setChildren, uid, clamp, fmtCm, num, normalizeIsbn, thaliaUrl, amazonUrl, avgColor, blobToDataURL, dataURLToBlob, byOrder } from './util.js';
+import { db } from './db.js';
+import { toast, sheet, confirmDlg } from './ui.js';
+import { lookupIsbn, fetchCoverBlob } from './meta.js';
+import { scanBarcode, scannerSupported } from './scan.js';
+import { openCropper } from './crop.js';
+import { renderRegal, MODES, footprint, fachUsed, defaultColor } from './shelf.js';
+import { autoSort } from './sort.js';
+
+const VERSION = '1.0.0';
+
+// ---------------------------------------------------------------- Zustand
+const S = {
+  books: [],
+  shelves: [],
+  photos: new Map(),
+  urls: new Map(),
+  settings: { mode: 'spine', ppc: null, view: 'regal', shelfId: null, lastBackup: 0, genreOrder: [], sortOrder: 'author', newFach: true },
+  sortMode: false,
+  selected: null,
+  query: '',
+  genreFilter: '',
+  listSort: 'title',
+};
+
+const FORMATS = {
+  tb: { label: 'Taschenbuch', h: 18.5, w: 11.5 },
+  pb: { label: 'Paperback', h: 19.0, w: 12.5 },
+  kb: { label: 'Klappenbroschur', h: 20.5, w: 13.5 },
+  hc: { label: 'Hardcover', h: 21.5, w: 14.0 },
+  custom: { label: 'Eigene Maße' },
+};
+const SIDES = [['spine', 'Rücken'], ['edge', 'Farbschnitt'], ['cover', 'Cover'], ['back', 'Rückseite']];
+const GENRE_HINTS = ['Cozy / Romcom', 'New Adult', 'Contemporary', 'Dark Romance', 'Romantic Suspense', 'Fantasy', 'Thriller', 'Sonstiges'];
+
+// Regal-Vorlagen. Maße sind Innenmaße der Fächer; geschätzt bzw. nach Herstellerangaben – bitte nachmessen.
+const PRESETS = [
+  { name: 'Wandregal weiß, 4 Fächer (geschätzt)', theme: 'white', cols: 1, faecher: Array.from({ length: 4 }, () => ({ w: 38, h: 24 })), note: 'Maße aus deinem Foto geschätzt – bitte nachmessen.' },
+  { name: 'Wandregal grau Betonoptik, 4 Fächer (geschätzt)', theme: 'grey', cols: 1, faecher: Array.from({ length: 4 }, () => ({ w: 38, h: 24 })), note: 'Maße aus deinem Foto geschätzt – bitte nachmessen.' },
+  { name: 'IKEA BILLY 80×202 cm (6 Fächer)', theme: 'white', cols: 1, faecher: Array.from({ length: 6 }, () => ({ w: 76, h: 30 })), note: 'Außenmaße laut IKEA: 80×28×202 cm. Innenbreite und Fachhöhe sind geschätzt (Böden sind versetzbar) – bitte nachmessen.' },
+  { name: 'IKEA KALLAX 77×77 cm (2×2 Fächer)', theme: 'white', cols: 2, faecher: Array.from({ length: 4 }, () => ({ w: 33, h: 33 })), note: 'Fachgröße 33×33 cm laut IKEA.' },
+  { name: 'Leeres Regal (Maße selbst eintragen)', theme: 'white', cols: 1, faecher: Array.from({ length: 3 }, () => ({ w: 60, h: 28 })), note: '' },
+];
+const THEMES = { white: 'Weiß', grey: 'Grau / Beton', wood: 'Holz', black: 'Schwarz' };
+
+const cmpDe = (a, b) => (a || '').localeCompare(b || '', 'de', { sensitivity: 'base', numeric: true });
+const round1 = n => Math.round(n * 10) / 10;
+const estThickness = pages => (pages ? clamp(round1(pages * 0.0075), 0.8, 8) : 2.5);
+
+function newBook() {
+  return {
+    id: uid(), isbn: '', title: '', authors: '', series: '', seriesNo: 0, genre: '', pages: 0,
+    format: 'kb', heightCm: 20.5, widthCm: 13.5, thicknessCm: 2.5, thicknessFromPhoto: false,
+    display: null, coverUrl: '', previewLink: '', color: null, notes: '',
+    shelfId: null, fach: null, order: 0, added: Date.now(),
+  };
+}
+function newShelfFrom(p) {
+  const pos = S.shelves.reduce((m, s) => Math.max(m, s.pos || 0), 0) + 1;
+  return { id: uid(), name: p.name.replace(/ \(.*\)$/, '').replace(/,.*$/, ''), theme: p.theme, cols: p.cols, faecher: p.faecher.map(f => ({ ...f })), pos };
+}
+
+// ---------------------------------------------------------------- Fotos
+const pkey = (id, side) => id + ':' + side;
+function photoUrl(id, side) {
+  const k = pkey(id, side);
+  const b = S.photos.get(k);
+  if (!b) return null;
+  let u = S.urls.get(k);
+  if (!u) { u = URL.createObjectURL(b); S.urls.set(k, u); }
+  return u;
+}
+async function setPhoto(id, side, blob, w, hh) {
+  const k = pkey(id, side);
+  const old = S.urls.get(k);
+  if (old) URL.revokeObjectURL(old);
+  S.urls.delete(k);
+  S.photos.set(k, blob);
+  await db.put('photos', { key: k, bookId: id, side, blob, w, h: hh });
+}
+async function removePhoto(id, side) {
+  const k = pkey(id, side);
+  const old = S.urls.get(k);
+  if (old) URL.revokeObjectURL(old);
+  S.urls.delete(k);
+  S.photos.delete(k);
+  await db.del('photos', k);
+}
+async function removeAllPhotos(id) {
+  for (const [side] of [...SIDES, ['coverOnline']]) {
+    const k = pkey(id, side);
+    const old = S.urls.get(k);
+    if (old) URL.revokeObjectURL(old);
+    S.urls.delete(k);
+    S.photos.delete(k);
+  }
+  await db.delPhotosOfBook(id);
+}
+const coverFallback = b => photoUrl(b.id, 'coverOnline') || b.coverUrl || null;
+
+function pickFile(camera) {
+  return new Promise(res => {
+    const i = h('input', { type: 'file', accept: 'image/*', ...(camera ? { capture: 'environment' } : {}) });
+    i.style.display = 'none';
+    document.body.append(i);
+    i.addEventListener('change', () => { res(i.files[0] || null); i.remove(); });
+    i.addEventListener('cancel', () => { res(null); i.remove(); });
+    i.click();
+  });
+}
+
+// ---------------------------------------------------------------- Speichern
+const saveSettings = () => db.put('meta', { key: 'settings', value: S.settings });
+const saveBook = b => db.put('books', b);
+const saveShelf = s => db.put('shelves', s);
+
+function fachLists(shelf) {
+  const lists = shelf.faecher.map(() => []);
+  S.books.forEach(b => { if (b.shelfId === shelf.id && lists[b.fach]) lists[b.fach].push(b); });
+  lists.forEach(l => l.sort(byOrder));
+  return lists;
+}
+const shelfById = id => S.shelves.find(s => s.id === id);
+const stackBooks = () => S.books.filter(b => !b.shelfId || !shelfById(b.shelfId));
+function locationLabel(b) {
+  const s = b.shelfId && shelfById(b.shelfId);
+  return s ? `${s.name} · Fach ${b.fach + 1}` : 'Stapel (noch kein Platz)';
+}
+
+async function placeBook(id, shelfId, fach, index) {
+  const b = S.books.find(x => x.id === id);
+  if (!b) return;
+  const old = b.shelfId ? { shelfId: b.shelfId, fach: b.fach } : null;
+  const changed = new Set([b]);
+  b.shelfId = null; b.fach = null;
+  const renorm = (sid, f) => S.books.filter(x => x.shelfId === sid && x.fach === f).sort(byOrder)
+    .forEach((x, i) => { if (x.order !== i) { x.order = i; changed.add(x); } });
+  if (old) renorm(old.shelfId, old.fach);
+  if (shelfId) {
+    const list = S.books.filter(x => x.shelfId === shelfId && x.fach === fach).sort(byOrder);
+    const idx = index == null ? list.length : clamp(index, 0, list.length);
+    list.splice(idx, 0, b);
+    b.shelfId = shelfId; b.fach = fach;
+    list.forEach((x, i) => { if (x.order !== i || x === b) { x.order = i; changed.add(x); } });
+  }
+  await db.putMany('books', [...changed]);
+}
+
+async function applyPlacements(upd) {
+  const byId = new Map(S.books.map(b => [b.id, b]));
+  const changed = [];
+  upd.forEach(u => {
+    const b = byId.get(u.id);
+    if (!b) return;
+    b.shelfId = u.shelfId; b.fach = u.fach; b.order = u.order;
+    changed.push(b);
+  });
+  await db.putMany('books', changed);
+}
+
+// ---------------------------------------------------------------- Rendering
+const $ = s => document.querySelector(s);
+function ctx(extra = {}) {
+  return {
+    ppc: S.settings.ppc, mode: S.settings.mode, capMode: 'spine',
+    selectedId: S.selected, sortMode: S.sortMode,
+    photo: (b, side) => photoUrl(b.id, side),
+    coverFallback, color: defaultColor, ...extra,
+  };
+}
+const chip = (label, on, fn) => h('button', { class: 'chip' + (on ? ' on' : ''), onclick: fn }, label);
+
+function render() {
+  const main = $('#main');
+  const prevScroll = main.scrollTop;
+  const wallOld = main.querySelector('.wall');
+  const wl = wallOld ? wallOld.scrollLeft : 0, wt = wallOld ? wallOld.scrollTop : 0;
+  main.replaceChildren();
+  const v = S.settings.view;
+  $('#title').textContent = { regal: 'Mein Bücherregal', books: 'Bücher', regale: 'Regale', more: 'Mehr' }[v];
+  main.append(v === 'regal' ? viewRegal() : v === 'books' ? viewBooks() : v === 'regale' ? viewShelves() : viewMore());
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+  main.scrollTop = prevScroll;
+  const wall = main.querySelector('.wall');
+  if (wall) { wall.scrollLeft = wl; wall.scrollTop = wt; }
+  renderSelBar();
+}
+
+function renderSelBar() {
+  const bar = $('#selbar');
+  bar.replaceChildren();
+  const b = S.sortMode && S.selected && S.books.find(x => x.id === S.selected);
+  bar.classList.toggle('show', !!b);
+  if (!b) return;
+  bar.append(
+    h('div', { class: 'selbar-t' }, h('b', {}, b.title || '?'), h('span', { class: 'muted small' }, ' – jetzt Ziel antippen (neben ein Buch oder in ein leeres Fach)')),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn small', onclick: () => openBook(b.id) }, 'Details'),
+      h('button', { class: 'btn small', onclick: async () => { await placeBook(b.id, null, null); S.selected = null; render(); } }, 'Zum Stapel'),
+      h('button', { class: 'btn small', onclick: () => { S.selected = null; render(); } }, 'Abwählen')));
+}
+
+function viewRegal() {
+  const root = h('div', { class: 'view' });
+  const seg = h('div', { class: 'seg' }, ['spine', 'edge', 'cover'].map(k =>
+    h('button', { class: S.settings.mode === k ? 'on' : '', onclick: () => { S.settings.mode = k; saveSettings(); render(); } }, MODES[k])));
+  const zoom = h('input', { type: 'range', min: 4, max: 26, step: 0.5, value: S.settings.ppc, 'aria-label': 'Zoom' });
+  zoom.addEventListener('input', () => { S.settings.ppc = +zoom.value; refreshWall(); });
+  zoom.addEventListener('change', saveSettings);
+  root.append(h('div', { class: 'toolbar' },
+    seg,
+    h('button', { class: 'btn' + (S.sortMode ? ' primary' : ''), onclick: () => { S.sortMode = !S.sortMode; S.selected = null; render(); } }, S.sortMode ? '✔ Fertig' : '↕ Sortieren'),
+    h('button', { class: 'btn', onclick: openAutoSort }, '⚡ Auto'),
+    h('label', { class: 'zoom' }, '🔍', zoom)));
+
+  const days = (Date.now() - (S.settings.lastBackup || 0)) / 864e5;
+  if (S.books.length >= 5 && (!S.settings.lastBackup || days > 30)) {
+    const msg = S.settings.lastBackup ? 'Dein letztes Backup ist älter als 30 Tage.' : 'Noch kein Backup erstellt – alle Daten liegen nur auf diesem Gerät.';
+    root.append(h('div', { class: 'banner' }, h('span', {}, msg), h('button', { class: 'btn small', onclick: exportBackup }, 'Jetzt sichern')));
+  }
+
+  root.append(h('div', { class: 'chips' },
+    S.shelves.map(sh => chip(sh.name, S.settings.shelfId === sh.id, () => { S.settings.shelfId = sh.id; saveSettings(); render(); })),
+    chip('Alle', S.settings.shelfId === 'all', () => { S.settings.shelfId = 'all'; saveSettings(); render(); })));
+
+  if (!S.books.length) {
+    root.append(h('div', { class: 'hint' }, 'Noch keine Bücher. Tippe unten rechts auf „+“, scanne die ISBN auf der Buchrückseite und fotografiere dann Rücken, Farbschnitt, Cover und Rückseite.'));
+  }
+
+  const wall = h('div', { class: 'wall' + (S.sortMode ? ' sorting' : '') });
+  const refreshWall = () => {
+    wall.replaceChildren();
+    const list = S.settings.shelfId === 'all' ? S.shelves : [shelfById(S.settings.shelfId) || S.shelves[0]];
+    list.filter(Boolean).forEach(sh => wall.append(renderRegal(sh, fachLists(sh), ctx())));
+  };
+  refreshWall();
+  wall.addEventListener('click', onShelfClick);
+  root.append(wall);
+
+  const st = stackBooks();
+  const stackBox = h('div', { class: 'stack' + (S.sortMode && S.selected ? ' drop' : '') },
+    h('div', { class: 'stack-h' }, `Stapel (${st.length}) – Bücher ohne Platz im Regal`),
+    st.length
+      ? h('div', { class: 'stack-list' }, st.map(b => h('button', {
+        class: 'stack-chip' + (S.selected === b.id ? ' sel' : ''), dataset: { id: b.id },
+        onclick: e => { e.stopPropagation(); if (S.sortMode) { S.selected = S.selected === b.id ? null : b.id; render(); } else openBook(b.id); },
+      }, h('span', { class: 'sw', style: { background: defaultColor(b) } }), b.title || '?')))
+      : h('div', { class: 'muted small' }, 'Alle Bücher haben einen Platz.'));
+  stackBox.addEventListener('click', async () => {
+    if (S.sortMode && S.selected) { await placeBook(S.selected, null, null); S.selected = null; render(); }
+  });
+  root.append(stackBox);
+  root.append(h('button', { class: 'fab', 'aria-label': 'Buch hinzufügen', onclick: openAddMenu }, '+'));
+  return root;
+}
+
+async function onShelfClick(ev) {
+  const bookEl = ev.target.closest('.book');
+  const fachEl = ev.target.closest('.fach');
+  if (!S.sortMode) { if (bookEl) openBook(bookEl.dataset.id); return; }
+  if (bookEl) {
+    const id = bookEl.dataset.id;
+    if (!S.selected) { S.selected = id; render(); return; }
+    if (S.selected === id) { S.selected = null; render(); return; }
+    const target = S.books.find(b => b.id === id);
+    if (!target || !target.shelfId) { S.selected = id; render(); return; }
+    const rect = bookEl.getBoundingClientRect();
+    const after = ev.clientX > rect.left + rect.width / 2;
+    const list = S.books.filter(b => b.shelfId === target.shelfId && b.fach === target.fach && b.id !== S.selected).sort(byOrder);
+    const idx = list.findIndex(b => b.id === target.id);
+    await placeBook(S.selected, target.shelfId, target.fach, idx + (after ? 1 : 0));
+    S.selected = null; render();
+  } else if (fachEl && S.selected) {
+    await placeBook(S.selected, fachEl.dataset.shelf, +fachEl.dataset.fach, null);
+    S.selected = null; render();
+  }
+}
+
+// ---------------------------------------------------------------- Bücherliste
+function viewBooks() {
+  const root = h('div', { class: 'view list-view' });
+  const q = h('input', { class: 'in', type: 'search', placeholder: 'Suchen: Titel, Autor:in, Reihe, ISBN', value: S.query });
+  q.addEventListener('input', () => { S.query = q.value; refresh(); });
+  const genres = [...new Set(S.books.map(b => b.genre).filter(Boolean))].sort(cmpDe);
+  const gsel = h('select', { class: 'in', onchange: e => { S.genreFilter = e.target.value; refresh(); } },
+    h('option', { value: '' }, 'Alle Genres'),
+    genres.map(g => h('option', { value: g, selected: S.genreFilter === g }, g)),
+    h('option', { value: '__stack', selected: S.genreFilter === '__stack' }, 'Nur Stapel'));
+  const ssel = h('select', { class: 'in', onchange: e => { S.listSort = e.target.value; refresh(); } },
+    [['title', 'Titel A–Z'], ['author', 'Autor:in A–Z'], ['added', 'Zuletzt hinzugefügt']].map(([v, l]) => h('option', { value: v, selected: S.listSort === v }, l)));
+  const count = h('div', { class: 'muted small' });
+  const list = h('div', { class: 'blist' });
+  function refresh() {
+    const ql = S.query.trim().toLowerCase();
+    let arr = S.books.filter(b => {
+      if (S.genreFilter === '__stack') { if (b.shelfId && shelfById(b.shelfId)) return false; }
+      else if (S.genreFilter && b.genre !== S.genreFilter) return false;
+      if (!ql) return true;
+      return [b.title, b.authors, b.series, b.isbn, b.genre].some(x => (x || '').toLowerCase().includes(ql));
+    });
+    arr.sort((a, b) => S.listSort === 'added' ? b.added - a.added : S.listSort === 'author' ? cmpDe(a.authors, b.authors) || cmpDe(a.title, b.title) : cmpDe(a.title, b.title));
+    count.textContent = `${arr.length} von ${S.books.length} Büchern`;
+    list.replaceChildren(...arr.map(b => {
+      const url = photoUrl(b.id, 'cover') || coverFallback(b);
+      return h('button', { class: 'brow', onclick: () => openBook(b.id) },
+        h('div', { class: 'thumb', style: { background: defaultColor(b) } }, url ? h('img', { src: url, alt: '', loading: 'lazy' }) : null),
+        h('div', { class: 'brow-t' },
+          h('div', { class: 'brow-title' }, b.title || '(ohne Titel)'),
+          h('div', { class: 'muted small' }, [b.authors, b.series ? `${b.series}${b.seriesNo ? ' #' + b.seriesNo : ''}` : '', b.genre].filter(Boolean).join(' · ')),
+          h('div', { class: 'muted small' }, '📍 ' + locationLabel(b))));
+    }));
+    if (!arr.length) list.append(h('div', { class: 'hint' }, S.books.length ? 'Keine Treffer.' : 'Noch keine Bücher.'));
+  }
+  root.append(q, h('div', { class: 'row' }, gsel, ssel), count, list);
+  refresh();
+  root.append(h('button', { class: 'fab', 'aria-label': 'Buch hinzufügen', onclick: openAddMenu }, '+'));
+  return root;
+}
+
+// ---------------------------------------------------------------- Buch hinzufügen
+function openAddMenu() {
+  const s = sheet({
+    title: 'Buch hinzufügen',
+    body: h('div', { class: 'col' },
+      h('button', { class: 'btn big primary', onclick: () => { s.close(); scanFlow(); } }, '📷 ISBN scannen'),
+      h('button', { class: 'btn big', onclick: () => { s.close(); isbnInputFlow(); } }, '⌨ ISBN eingeben'),
+      h('button', { class: 'btn big', onclick: () => { s.close(); bookSheet(newBook(), true); } }, '✍ Ohne ISBN (von Hand)')),
+  });
+}
+
+async function scanFlow() {
+  if (!scannerSupported()) { toast('Scanner wird hier nicht unterstützt – ISBN bitte eintippen.'); isbnInputFlow(); return; }
+  try {
+    const code = await scanBarcode();
+    if (code) startFromIsbn(code, true);
+  } catch (e) {
+    toast('Kamera nicht verfügbar: ' + (e.message || e));
+    isbnInputFlow();
+  }
+}
+
+function isbnInputFlow() {
+  const input = h('input', { class: 'in', inputmode: 'numeric', placeholder: 'ISBN (10 oder 13 Ziffern)', autofocus: true });
+  const go = c => {
+    const isbn = normalizeIsbn(input.value);
+    if (!isbn) { toast('Das ist keine gültige ISBN.'); return; }
+    c();
+    startFromIsbn(isbn, false);
+  };
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') go(s.close); });
+  const s = sheet({
+    title: 'ISBN eingeben', body: h('div', {}, input),
+    actions: [{ label: 'Abbrechen', onclick: c => c(true) }, { label: 'Weiter', kind: 'primary', onclick: c => go(c) }],
+  });
+  setTimeout(() => input.focus(), 100);
+}
+
+async function startFromIsbn(isbn, chain) {
+  const dup = S.books.find(b => b.isbn === isbn);
+  if (dup && !(await confirmDlg(`„${dup.title}“ ist schon in deiner Sammlung. Trotzdem noch einmal anlegen?`, 'Ja, anlegen'))) return;
+  const b = newBook();
+  b.isbn = isbn;
+  bookSheet(b, true, { chain, autoLookup: true });
+}
+
+function openBook(id) {
+  const b = S.books.find(x => x.id === id);
+  if (b) bookSheet(structuredClone(b), false);
+}
+
+// ---------------------------------------------------------------- Buch-Dialog
+function bookSheet(draft, isNew, opts = {}) {
+  let saved = false;
+  const status = h('div', { class: 'muted small status' });
+  const body = h('div', { class: 'bookform' });
+
+  const text = (key, props = {}) => h('input', { class: 'in', value: draft[key] ?? '', ...props, oninput: e => { draft[key] = e.target.value; } });
+  const numIn = (key, step, onch) => h('input', {
+    class: 'in', type: 'number', inputmode: 'decimal', step, value: draft[key] || '',
+    onchange: e => { draft[key] = num(e.target.value); onch?.(); },
+  });
+  const field = (label, ...ctrl) => h('label', { class: 'field' }, h('span', { class: 'lbl' }, label), ...ctrl);
+
+  async function doLookup() {
+    const isbn = normalizeIsbn(draft.isbn);
+    if (!isbn) { status.textContent = 'ISBN ungültig – bitte prüfen.'; return; }
+    draft.isbn = isbn;
+    status.textContent = 'Suche …';
+    const info = await lookupIsbn(isbn);
+    if (!info.title) status.textContent = 'Keine Daten gefunden (offline oder Buch nicht gelistet). Bitte von Hand eintragen.';
+    else status.textContent = `Gefunden über ${info.source}.`;
+    if (!draft.title) draft.title = info.title;
+    if (!draft.authors) draft.authors = info.authors;
+    if (info.pages) { draft.pages = info.pages; if (!draft.thicknessFromPhoto) draft.thicknessCm = estThickness(info.pages); }
+    if (info.previewLink) draft.previewLink = info.previewLink;
+    if (info.coverUrl) draft.coverUrl = info.coverUrl;
+    if (info.dims) {
+      draft.format = 'custom'; draft.heightCm = info.dims.h;
+      if (info.dims.w) draft.widthCm = info.dims.w;
+      if (info.dims.t && !draft.thicknessFromPhoto) draft.thicknessCm = info.dims.t;
+    }
+    build();
+    const blob = await fetchCoverBlob(info.coverUrl);
+    if (blob) {
+      await setPhoto(draft.id, 'coverOnline', blob, 0, 0);
+      draft.color = await avgColor(blob);
+      build();
+    }
+  }
+
+  async function takePhoto(side, camera) {
+    const f = await pickFile(camera);
+    if (!f) return;
+    const res = await openCropper(f, side);
+    if (!res) return;
+    await setPhoto(draft.id, side, res.blob, res.w, res.h);
+    const ratio = res.w / res.h;
+    if ((side === 'spine' || (side === 'edge' && !photoUrl(draft.id, 'spine'))) && ratio < 1) {
+      draft.thicknessCm = clamp(round1(draft.heightCm * ratio), 0.3, 9);
+      draft.thicknessFromPhoto = true;
+    }
+    if ((side === 'cover' || side === 'back') && ratio < 1 && ratio > 0.3) {
+      draft.widthCm = clamp(round1(draft.heightCm * ratio), 6, 30);
+      draft.format = 'custom';
+    }
+    if (side === 'spine') draft.color = draft.color; // Farbe bleibt (nur Fallback bei fehlendem Foto)
+    toast('Foto gespeichert.');
+    build();
+  }
+
+  function photoTiles() {
+    const grid = h('div', { class: 'ph-grid' });
+    for (const [side, label] of SIDES) {
+      const own = photoUrl(draft.id, side);
+      const url = own || (side === 'cover' ? coverFallback(draft) : null);
+      grid.append(h('div', { class: 'ph-tile' },
+        h('div', { class: 'ph-img' + (side === 'spine' || side === 'edge' ? ' tall' : '') },
+          url ? h('img', { src: url, alt: label }) : h('span', { class: 'muted small' }, 'kein Foto')),
+        h('div', { class: 'ph-label' }, label + (side === 'cover' && !own && url ? ' (online)' : '')),
+        h('div', { class: 'ph-btns' },
+          h('button', { class: 'btn small', 'aria-label': label + ' fotografieren', onclick: () => takePhoto(side, true) }, '📷'),
+          h('button', { class: 'btn small', 'aria-label': label + ' aus Galerie', onclick: () => takePhoto(side, false) }, '🖼'),
+          own ? h('button', { class: 'btn small danger', 'aria-label': 'Foto löschen', onclick: async () => { await removePhoto(draft.id, side); if (side === 'spine') draft.thicknessFromPhoto = false; build(); } }, '✕') : null)));
+    }
+    return grid;
+  }
+
+  function readLinks() {
+    const q = draft.isbn || [draft.title, draft.authors].filter(Boolean).join(' ');
+    const row = h('div', { class: 'row wrap' });
+    if (!q) return h('div', { class: 'muted small' }, 'Für die Leseprobe zuerst ISBN oder Titel eintragen.');
+    row.append(
+      h('a', { class: 'btn', href: draft.isbn ? thaliaUrl(draft.isbn) : 'https://www.thalia.de/suche?sq=' + encodeURIComponent(q), target: '_blank', rel: 'noopener' }, '📖 Leseprobe bei Thalia'),
+      h('a', { class: 'btn', href: draft.isbn ? amazonUrl(draft.isbn) : 'https://www.amazon.de/s?k=' + encodeURIComponent(q), target: '_blank', rel: 'noopener' }, '📖 Leseprobe bei Amazon'));
+    if (draft.previewLink) row.append(h('a', { class: 'btn', href: draft.previewLink, target: '_blank', rel: 'noopener' }, 'Google Books'));
+    return h('div', {}, row, h('div', { class: 'muted small' }, 'Öffnet die Seite zum Buch – dort die Leseprobe antippen (Thalia und Amazon erlauben kein Einbetten).'));
+  }
+
+  function build() {
+    const scrollTop = s?.body?.scrollTop ?? 0;
+    const genres = [...new Set([...GENRE_HINTS, ...S.books.map(b => b.genre).filter(Boolean)])];
+    const isbnIn = h('input', { class: 'in', inputmode: 'numeric', placeholder: 'ISBN-13', value: draft.isbn, oninput: e => { draft.isbn = e.target.value; } });
+    setChildren(body,
+      field('ISBN',
+        h('div', { class: 'row' }, isbnIn,
+          h('button', { class: 'btn', onclick: async () => { try { const c = await scanBarcode(); if (c) { draft.isbn = c; build(); doLookup(); } } catch (e) { toast('Scanner nicht verfügbar: ' + (e.message || e)); } } }, '📷'),
+          h('button', { class: 'btn', onclick: doLookup }, '🔎'))),
+      status,
+      field('Titel', text('title', { placeholder: 'Titel' })),
+      field('Autor:in', text('authors', { placeholder: 'Vorname Nachname' })),
+      h('div', { class: 'row' },
+        field('Reihe', text('series', { placeholder: 'z. B. Culpa' })),
+        field('Band', h('input', { class: 'in', type: 'number', inputmode: 'numeric', value: draft.seriesNo || '', oninput: e => { draft.seriesNo = num(e.target.value); } }))),
+      field('Genre', text('genre', { list: 'genres', placeholder: 'z. B. Dark Romance' }), h('datalist', { id: 'genres' }, genres.map(g => h('option', { value: g })))),
+      h('h3', {}, 'Fotos'),
+      h('div', { class: 'muted small' }, 'Wähle zuerst die Seite (Symbol 📷 = Kamera, 🖼 = Galerie). Danach erkennt die App das Buch und schneidet zu; die Ecken kannst du korrigieren.'),
+      photoTiles(),
+      h('h3', {}, 'Maße'),
+      h('div', { class: 'row' },
+        field('Seiten', numIn('pages', 1, () => { if (!draft.thicknessFromPhoto) draft.thicknessCm = estThickness(draft.pages); build(); })),
+        field('Format', h('select', {
+          class: 'in', onchange: e => {
+            draft.format = e.target.value;
+            const f = FORMATS[draft.format];
+            if (f.h) { draft.heightCm = f.h; draft.widthCm = f.w; }
+            build();
+          },
+        }, Object.entries(FORMATS).map(([k, f]) => h('option', { value: k, selected: draft.format === k }, f.label + (f.h ? ` (${fmtCm(f.w)} × ${fmtCm(f.h)})` : '')))))),
+      h('div', { class: 'row' },
+        field('Höhe (cm)', numIn('heightCm', 0.1, () => { draft.format = 'custom'; build(); })),
+        field('Breite (cm)', numIn('widthCm', 0.1, () => { draft.format = 'custom'; })),
+        field('Dicke (cm)', numIn('thicknessCm', 0.1, () => { draft.thicknessFromPhoto = false; }))),
+      h('div', { class: 'muted small' }, draft.thicknessFromPhoto ? 'Dicke wurde aus dem Rückenfoto berechnet.' : 'Dicke ist geschätzt (aus der Seitenzahl). Mit einem Rückenfoto wird sie genauer.'),
+      field('Anzeige im Regal', h('select', { class: 'in', onchange: e => { draft.display = e.target.value || null; } },
+        [['', 'Standard (nach gewählter Ansicht)'], ['spine', 'Immer Rücken'], ['edge', 'Immer Farbschnitt'], ['cover', 'Cover nach vorn'], ['back', 'Rückseite nach vorn']]
+          .map(([v, l]) => h('option', { value: v, selected: (draft.display || '') === v }, l)))),
+      h('h3', {}, 'Leseprobe'),
+      readLinks(),
+      field('Notizen', h('textarea', { class: 'in', rows: 2, oninput: e => { draft.notes = e.target.value; } }, draft.notes || '')),
+      h('div', { class: 'muted small' }, '📍 ' + (isNew ? 'wird auf den Stapel gelegt' : locationLabel(draft))));
+    if (s?.body) s.body.scrollTop = scrollTop;
+  }
+
+  async function save(close, chain) {
+    draft.title = (draft.title || '').trim();
+    if (!draft.title) { toast('Bitte einen Titel eintragen.'); return; }
+    draft.authors = (draft.authors || '').trim();
+    draft.heightCm = clamp(draft.heightCm || 20.5, 8, 40);
+    draft.widthCm = clamp(draft.widthCm || 13.5, 5, 35);
+    draft.thicknessCm = clamp(draft.thicknessCm || 2.5, 0.3, 12);
+    const i = S.books.findIndex(b => b.id === draft.id);
+    if (i >= 0) S.books[i] = draft; else S.books.push(draft);
+    await saveBook(draft);
+    saved = true;
+    close();
+    render();
+    toast(isNew ? 'Buch gespeichert (liegt auf dem Stapel).' : 'Gespeichert.');
+    if (chain) scanFlow();
+  }
+
+  const actions = isNew
+    ? [
+      { label: 'Abbrechen', onclick: c => c(true) },
+      { label: 'Speichern', kind: 'primary', onclick: c => save(c, false) },
+      ...(opts.chain ? [{ label: 'Speichern + nächstes', kind: 'primary', onclick: c => save(c, true) }] : []),
+    ]
+    : [
+      {
+        label: 'Löschen', kind: 'danger', onclick: async c => {
+          if (!(await confirmDlg(`„${draft.title}“ wirklich löschen (inklusive Fotos)?`, 'Löschen', true))) return;
+          S.books = S.books.filter(b => b.id !== draft.id);
+          await db.del('books', draft.id);
+          await removeAllPhotos(draft.id);
+          saved = true; c(); render(); toast('Gelöscht.');
+        },
+      },
+      { label: 'Speichern', kind: 'primary', onclick: c => save(c, false) },
+    ];
+
+  const s = sheet({
+    title: isNew ? 'Neues Buch' : (draft.title || 'Buch'),
+    body, wide: true, actions,
+    onClose: async () => { if (isNew && !saved) await removeAllPhotos(draft.id); },
+  });
+  build();
+  if (opts.autoLookup && draft.isbn) doLookup();
+  window.__book = { draft, build };
+}
+
+// ---------------------------------------------------------------- Regale
+function viewShelves() {
+  const root = h('div', { class: 'view' });
+  root.append(h('p', { class: 'muted small' }, 'Lege hier deine Regale mit den Maßen der Fächer an (Innenmaße). Die App zeigt dann pro Fach, wie viel Platz noch frei ist.'));
+  S.shelves.forEach((sh, i) => {
+    const n = S.books.filter(b => b.shelfId === sh.id).length;
+    root.append(h('div', { class: 'card' },
+      h('div', { class: 'card-t' }, h('b', {}, sh.name), h('span', { class: 'muted small' }, `${sh.faecher.length} Fächer${sh.cols > 1 ? ` (${sh.cols} Spalten)` : ''} · ${THEMES[sh.theme] || ''} · ${n} Bücher`)),
+      h('div', { class: 'muted small' }, sh.faecher.slice(0, 3).map(f => `${fmtCm(f.w)}×${fmtCm(f.h)} cm`).join(', ') + (sh.faecher.length > 3 ? ' …' : '')),
+      h('div', { class: 'row wrap' },
+        h('button', { class: 'btn small', onclick: () => shelfSheet(structuredClone(sh), false) }, 'Bearbeiten'),
+        h('button', { class: 'btn small', disabled: i === 0, onclick: () => moveShelf(i, -1) }, '↑'),
+        h('button', { class: 'btn small', disabled: i === S.shelves.length - 1, onclick: () => moveShelf(i, 1) }, '↓'))));
+  });
+  root.append(h('button', { class: 'btn primary big', onclick: openPresetMenu }, '+ Regal hinzufügen'));
+  return root;
+}
+
+async function moveShelf(i, d) {
+  const j = i + d;
+  if (j < 0 || j >= S.shelves.length) return;
+  [S.shelves[i], S.shelves[j]] = [S.shelves[j], S.shelves[i]];
+  S.shelves.forEach((s, k) => { s.pos = k; });
+  await db.putMany('shelves', S.shelves);
+  render();
+}
+
+function openPresetMenu() {
+  const s = sheet({
+    title: 'Regal hinzufügen',
+    body: h('div', { class: 'col' },
+      h('p', { class: 'muted small' }, 'Wähle eine Vorlage und passe die Maße danach an. Shops wie IKEA oder POCO bieten keine Schnittstelle für Produktdaten – deshalb sind die Maße Vorschläge, bitte nachmessen (Innenmaße zählen).'),
+      PRESETS.map(p => h('button', { class: 'btn big', onclick: () => { s.close(); shelfSheet(newShelfFrom(p), true, p.note); } }, p.name))),
+  });
+}
+
+function shelfSheet(draft, isNew, note = '') {
+  let rows = Math.max(1, Math.round(draft.faecher.length / (draft.cols || 1)));
+  const body = h('div', { class: 'bookform' });
+  const bulk = { w: draft.faecher[0]?.w || 38, h: draft.faecher[0]?.h || 24 };
+
+  function resize() {
+    const total = rows * draft.cols;
+    const first = draft.faecher[0] || { w: 38, h: 24 };
+    while (draft.faecher.length < total) draft.faecher.push({ ...first });
+    draft.faecher.length = total;
+  }
+  function build() {
+    setChildren(body,
+      note ? h('div', { class: 'hint' }, note) : null,
+      h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Name'), h('input', { class: 'in', value: draft.name, oninput: e => { draft.name = e.target.value; } })),
+      h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Optik'),
+        h('select', { class: 'in', onchange: e => { draft.theme = e.target.value; } }, Object.entries(THEMES).map(([k, l]) => h('option', { value: k, selected: draft.theme === k }, l)))),
+      h('div', { class: 'row' },
+        h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Reihen (Fächer übereinander)'), h('input', { class: 'in', type: 'number', min: 1, max: 14, value: rows, onchange: e => { rows = clamp(Math.round(num(e.target.value, 1)), 1, 14); resize(); build(); } })),
+        h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Spalten (Fächer nebeneinander)'), h('input', { class: 'in', type: 'number', min: 1, max: 6, value: draft.cols, onchange: e => { draft.cols = clamp(Math.round(num(e.target.value, 1)), 1, 6); resize(); build(); } }))),
+      h('h3', {}, 'Innenmaße der Fächer (cm)'),
+      h('div', { class: 'row' },
+        h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Alle: Breite'), h('input', { class: 'in', type: 'number', step: 0.5, value: bulk.w, oninput: e => { bulk.w = num(e.target.value); } })),
+        h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Alle: Höhe'), h('input', { class: 'in', type: 'number', step: 0.5, value: bulk.h, oninput: e => { bulk.h = num(e.target.value); } })),
+        h('button', { class: 'btn', onclick: () => { draft.faecher.forEach(f => { f.w = bulk.w; f.h = bulk.h; }); build(); } }, 'Auf alle')),
+      draft.faecher.map((f, i) => h('div', { class: 'row fach-row' },
+        h('span', { class: 'fach-n' }, `Fach ${i + 1}`),
+        h('input', { class: 'in', type: 'number', step: 0.5, value: f.w, 'aria-label': 'Breite', onchange: e => { f.w = num(e.target.value, f.w); } }),
+        h('span', {}, '×'),
+        h('input', { class: 'in', type: 'number', step: 0.5, value: f.h, 'aria-label': 'Höhe', onchange: e => { f.h = num(e.target.value, f.h); } }),
+        h('span', { class: 'muted small' }, 'cm (B × H)'))));
+  }
+  const actions = [
+    ...(isNew ? [{ label: 'Abbrechen', onclick: c => c(true) }] : [{
+      label: 'Löschen', kind: 'danger', onclick: async c => {
+        if (S.shelves.length < 2) { toast('Das letzte Regal kann nicht gelöscht werden.'); return; }
+        if (!(await confirmDlg(`Regal „${draft.name}“ löschen? Die Bücher darin kommen auf den Stapel.`, 'Löschen', true))) return;
+        const moved = S.books.filter(b => b.shelfId === draft.id);
+        moved.forEach(b => { b.shelfId = null; b.fach = null; });
+        await db.putMany('books', moved);
+        S.shelves = S.shelves.filter(s => s.id !== draft.id);
+        await db.del('shelves', draft.id);
+        if (S.settings.shelfId === draft.id) S.settings.shelfId = S.shelves[0].id;
+        await saveSettings();
+        c(); render();
+      },
+    }]),
+    {
+      label: 'Speichern', kind: 'primary', onclick: async c => {
+        draft.name = (draft.name || '').trim() || 'Regal';
+        draft.faecher.forEach(f => { f.w = clamp(f.w, 5, 300); f.h = clamp(f.h, 5, 100); });
+        const i = S.shelves.findIndex(s => s.id === draft.id);
+        if (i >= 0) S.shelves[i] = draft; else S.shelves.push(draft);
+        const moved = S.books.filter(b => b.shelfId === draft.id && b.fach >= draft.faecher.length);
+        moved.forEach(b => { b.shelfId = null; b.fach = null; });
+        await db.putMany('books', moved);
+        await saveShelf(draft);
+        if (!S.settings.shelfId) S.settings.shelfId = draft.id;
+        await saveSettings();
+        c(); render(); toast('Regal gespeichert.');
+      },
+    },
+  ];
+  sheet({ title: isNew ? 'Neues Regal' : 'Regal bearbeiten', body, actions, wide: true });
+  build();
+}
+
+// ---------------------------------------------------------------- Auto-Sortierung
+function openAutoSort() {
+  if (!S.books.length) { toast('Es sind noch keine Bücher vorhanden.'); return; }
+  const genres = [...new Set(S.books.map(b => b.genre || ''))];
+  let order = [...S.settings.genreOrder.filter(g => genres.includes(g)), ...genres.filter(g => !S.settings.genreOrder.includes(g)).sort(cmpDe)];
+  const shelfIds = new Set(S.shelves.map(s => s.id));
+  const opt = { order: S.settings.sortOrder || 'author', newFach: S.settings.newFach !== false };
+  const summary = h('div', { class: 'hint' });
+  const body = h('div', { class: 'bookform' });
+
+  const compute = () => autoSort(S.books, S.shelves, { order: opt.order, genreOrder: order, newFachPerGenre: opt.newFach, mode: 'spine', shelfIds: [...shelfIds] });
+  function build() {
+    const res = compute();
+    const placed = res.filter(r => r.shelfId).length, stack = res.length - placed;
+    summary.textContent = `Ergebnis: ${placed} Bücher in den Regalen, ${stack} auf dem Stapel${stack ? ' (Platz reicht nicht – Regal hinzufügen oder Maße prüfen)' : ''}.`;
+    setChildren(body,
+      h('p', { class: 'muted small' }, 'Verteilt ALLE Bücher neu auf die gewählten Regale – nach Genre, dann Autor:in oder Reihe, dann Band. Die Rechnung nutzt die Rückenbreiten. Danach kannst du per „Sortieren“ von Hand nachbessern.'),
+      h('h3', {}, 'Regale'),
+      h('div', { class: 'chips' }, S.shelves.map(sh => chip(sh.name, shelfIds.has(sh.id), () => { if (shelfIds.has(sh.id)) shelfIds.delete(sh.id); else shelfIds.add(sh.id); build(); }))),
+      h('h3', {}, 'Reihenfolge der Genres'),
+      h('div', { class: 'col' }, order.map((g, i) => h('div', { class: 'row genre-row' },
+        h('span', { class: 'grow' }, g || '(ohne Genre)'),
+        h('button', { class: 'btn small', disabled: i === 0, onclick: () => { [order[i - 1], order[i]] = [order[i], order[i - 1]]; build(); } }, '↑'),
+        h('button', { class: 'btn small', disabled: i === order.length - 1, onclick: () => { [order[i + 1], order[i]] = [order[i], order[i + 1]]; build(); } }, '↓')))),
+      h('h3', {}, 'Sortierung innerhalb des Genres'),
+      h('div', { class: 'chips' },
+        chip('Autor:in → Reihe → Band', opt.order === 'author', () => { opt.order = 'author'; build(); }),
+        chip('Reihe → Band', opt.order === 'series', () => { opt.order = 'series'; build(); })),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: opt.newFach, onchange: e => { opt.newFach = e.target.checked; build(); } }), ' Neues Genre beginnt in einem neuen Fach'),
+      summary);
+  }
+  sheet({
+    title: 'Automatisch sortieren', body, wide: true,
+    actions: [
+      { label: 'Abbrechen', onclick: c => c(true) },
+      {
+        label: 'Verteilen', kind: 'primary', onclick: async c => {
+          if (!shelfIds.size) { toast('Bitte mindestens ein Regal wählen.'); return; }
+          if (!(await confirmDlg('Alle Bücher werden neu verteilt. Fortfahren?', 'Verteilen'))) return;
+          await applyPlacements(compute());
+          S.settings.genreOrder = order; S.settings.sortOrder = opt.order; S.settings.newFach = opt.newFach;
+          await saveSettings();
+          S.selected = null; c(); render(); toast('Sortiert.');
+        },
+      },
+    ],
+  });
+  build();
+}
+
+// ---------------------------------------------------------------- Backup / Mehr
+async function buildBackupBlob() {
+  const photos = await db.all('photos');
+  const parts = [`{"version":1,"app":"buecherregal","exportedAt":${Date.now()},"settings":${JSON.stringify(S.settings)},"shelves":${JSON.stringify(S.shelves)},"books":${JSON.stringify(S.books)},"photos":[`];
+  let first = true;
+  for (const p of photos) {
+    const data = await blobToDataURL(p.blob);
+    parts.push((first ? '' : ',') + JSON.stringify({ key: p.key, bookId: p.bookId, side: p.side, w: p.w, h: p.h, data }));
+    first = false;
+  }
+  parts.push(']}');
+  return new Blob(parts, { type: 'application/json' });
+}
+
+async function exportBackup() {
+  toast('Backup wird erstellt …');
+  const blob = await buildBackupBlob();
+  const d = new Date().toISOString().slice(0, 10);
+  const a = h('a', { href: URL.createObjectURL(blob), download: `buecherregal-backup-${d}.json` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  S.settings.lastBackup = Date.now();
+  await saveSettings();
+  toast('Backup gespeichert (Ordner „Downloads“).');
+  if (S.settings.view === 'more') render();
+}
+
+async function importBackupText(text) {
+  const j = JSON.parse(text);
+  if (j.app !== 'buecherregal' || !Array.isArray(j.books) || !Array.isArray(j.shelves)) throw new Error('Das ist keine Bücherregal-Sicherung.');
+  await Promise.all(['books', 'shelves', 'photos'].map(s => db.clear(s)));
+  await db.putMany('shelves', j.shelves);
+  await db.putMany('books', j.books);
+  const photos = [];
+  for (const p of j.photos || []) photos.push({ key: p.key, bookId: p.bookId, side: p.side, w: p.w, h: p.h, blob: await dataURLToBlob(p.data) });
+  await db.putMany('photos', photos);
+  S.urls.forEach(u => URL.revokeObjectURL(u));
+  S.urls.clear();
+  S.photos = new Map(photos.map(p => [p.key, p.blob]));
+  S.books = j.books;
+  S.shelves = j.shelves.sort((a, b) => (a.pos || 0) - (b.pos || 0));
+  S.settings = { ...S.settings, ...(j.settings || {}), view: 'regal' };
+  if (!shelfById(S.settings.shelfId) && S.settings.shelfId !== 'all') S.settings.shelfId = S.shelves[0]?.id;
+  await saveSettings();
+  render();
+}
+
+function viewMore() {
+  const root = h('div', { class: 'view' });
+  const storage = h('div', { class: 'muted small' }, 'Speicher wird geprüft …');
+  (async () => {
+    try {
+      const est = await navigator.storage.estimate();
+      const persisted = await navigator.storage.persisted?.();
+      storage.textContent = `Belegt: ${(est.usage / 1048576).toFixed(1)} MB von ca. ${(est.quota / 1048576).toFixed(0)} MB. Dauerhafte Speicherung: ${persisted ? 'aktiv' : 'nicht bestätigt – Backups sind wichtig'}.`;
+    } catch { storage.textContent = 'Speicherinfo nicht verfügbar.'; }
+  })();
+  const last = S.settings.lastBackup ? new Date(S.settings.lastBackup).toLocaleDateString('de-DE') : 'noch nie';
+  const imp = h('input', { type: 'file', accept: 'application/json,.json', style: { display: 'none' } });
+  imp.addEventListener('change', async () => {
+    const f = imp.files[0];
+    if (!f) return;
+    if (!(await confirmDlg('Die Sicherung ersetzt ALLE aktuellen Daten in dieser App. Fortfahren?', 'Importieren', true))) return;
+    try { await importBackupText(await f.text()); toast('Sicherung wiederhergestellt.'); } catch (e) { toast('Import fehlgeschlagen: ' + e.message, 4500); }
+  });
+  root.append(
+    h('div', { class: 'card' },
+      h('h3', {}, 'Backup'),
+      h('p', { class: 'muted small' }, 'Alle Daten liegen nur auf diesem Handy. Mach regelmäßig ein Backup und speichere die Datei zusätzlich z. B. in der Cloud oder sende sie dir selbst.'),
+      h('div', { class: 'muted small' }, 'Letztes Backup: ' + last),
+      h('div', { class: 'row wrap' },
+        h('button', { class: 'btn primary', onclick: exportBackup }, '⬇ Backup erstellen'),
+        h('button', { class: 'btn', onclick: () => imp.click() }, '⬆ Backup einspielen'), imp),
+      storage,
+      h('button', { class: 'btn small', onclick: async () => { const ok = await navigator.storage?.persist?.(); toast(ok ? 'Dauerhafte Speicherung aktiv.' : 'Vom Browser nicht bestätigt.'); render(); } }, 'Dauerhafte Speicherung anfragen')),
+    h('div', { class: 'card' },
+      h('h3', {}, 'Tipps für gute Fotos'),
+      h('ul', { class: 'tips' },
+        h('li', {}, 'Einfarbige, kontrastreiche Unterlage (helles Blatt für dunkle Bücher, dunkles Tuch für helle).'),
+        h('li', {}, 'Buch flach hinlegen, von direkt oben fotografieren, kein Blitz, weiches Licht ohne Spiegelungen.'),
+        h('li', {}, 'Erst die Seite wählen (Rücken, Farbschnitt, Cover, Rückseite), dann fotografieren. Die App erkennt das Buch automatisch – Ecken kurz prüfen.'),
+        h('li', {}, 'Aus dem Rückenfoto berechnet die App die Buchdicke, aus dem Cover die Breite – so stimmen die Fachbreiten.'))),
+    h('div', { class: 'card' },
+      h('h3', {}, 'Über'),
+      h('div', { class: 'muted small' }, `Bücherregal ${VERSION}. Buchdaten: Google Books / Open Library. Leseproben öffnen die Seite bei Thalia oder Amazon.`)));
+  return root;
+}
+
+// ---------------------------------------------------------------- Start
+async function init() {
+  const [books, shelves, photos, meta] = await Promise.all([db.all('books'), db.all('shelves'), db.all('photos'), db.get('meta', 'settings')]);
+  S.books = books;
+  S.shelves = shelves.sort((a, b) => (a.pos || 0) - (b.pos || 0));
+  photos.forEach(p => S.photos.set(p.key, p.blob));
+  S.settings = { ...S.settings, ...(meta?.value || {}) };
+  if (!S.shelves.length) {
+    for (const p of PRESETS.slice(0, 2)) { const s = newShelfFrom(p); S.shelves.push(s); await saveShelf(s); }
+  }
+  if (!shelfById(S.settings.shelfId) && S.settings.shelfId !== 'all') S.settings.shelfId = S.shelves[0].id;
+  if (!S.settings.ppc) {
+    const widest = Math.max(...S.shelves.map(s => Math.max(...s.faecher.map(f => f.w)) * (s.cols || 1)));
+    S.settings.ppc = clamp(round1((Math.min(window.innerWidth, 900) - 56) / (widest + 4)), 4, 14);
+  }
+  await saveSettings();
+  document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
+    S.settings.view = b.dataset.view; S.sortMode = false; S.selected = null; saveSettings(); render();
+  }));
+  render();
+  navigator.storage?.persist?.().catch(() => {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+
+window.BR = { S, render, newBook, saveBook, placeBook, setPhoto, buildBackupBlob, importBackupText, applyPlacements, autoSort, openBook, openAutoSort, openAddMenu, PRESETS, newShelfFrom, saveShelf };
+init();
