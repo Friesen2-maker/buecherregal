@@ -1152,18 +1152,88 @@ function openAutoSort() {
 }
 
 // Bücherliste importieren (ergänzt, ersetzt nichts). Format: {"books":[{isbn,title,authors,series,seriesNo,genre,pages,read}]}
+// Vergleichsschlüssel: Titel ohne Untertitel/Satzzeichen + Nachname der ersten Autor:in
+const nameKey = b => {
+  const n = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const t = n(String(b.title || '').split(/[:(]/)[0]);
+  if (t.length < 3) return '';
+  const a = n(String(b.authors || '').split(/,|;| und | & /)[0]).split(' ').pop();
+  return t + '|' + a;
+};
+
+function findDuplicateGroups() {
+  const parent = S.books.map((_, i) => i);
+  const find = i => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const seen = new Map();
+  S.books.forEach((b, i) => {
+    for (const k of [normalizeIsbn(b.isbn) ? 'i:' + normalizeIsbn(b.isbn) : '', nameKey(b) ? 'n:' + nameKey(b) : ''].filter(Boolean)) {
+      if (seen.has(k)) parent[find(i)] = find(seen.get(k)); else seen.set(k, i);
+    }
+  });
+  const groups = new Map();
+  S.books.forEach((b, i) => { const r = find(i); (groups.get(r) || groups.set(r, []).get(r)).push(b); });
+  return [...groups.values()].filter(g => g.length > 1);
+}
+
+const PHOTO_SIDES = ['spine', 'edge', 'cover', 'back', 'coverOnline'];
+function keepScore(b) {
+  return (b.shelfId && shelfById(b.shelfId) ? 3 : 0) + ['spine', 'edge', 'cover', 'back'].filter(s => S.photos.has(pkey(b.id, s))).length * 2
+    + (b.rating ? 2 : 0) + (b.review ? 2 : 0) + (b.read ? 1 : 0) + (b.notes ? 1 : 0) + (b.lent ? 1 : 0) + (b.isbn ? 1 : 0) + (b.pages ? 1 : 0);
+}
+
+async function mergeGroup(g) {
+  const sorted = [...g].sort((a, b) => keepScore(b) - keepScore(a) || a.added - b.added);
+  const keep = sorted[0];
+  for (const d of sorted.slice(1)) {
+    for (const f of ['isbn', 'series', 'genre', 'coverUrl', 'previewLink', 'notes', 'review', 'readDate', 'blurb', 'reader']) if (!keep[f] && d[f]) keep[f] = d[f];
+    for (const f of ['seriesNo', 'pages', 'rating']) if (!keep[f] && d[f]) keep[f] = d[f];
+    for (const f of ['read', 'ebook', 'audio']) if (d[f]) keep[f] = true;
+    if (!keep.lent && d.lent) keep.lent = d.lent;
+    if (keep.print === false && d.print !== false) keep.print = true;
+    if (!keep.shelfId && d.shelfId && shelfById(d.shelfId)) { keep.shelfId = d.shelfId; keep.fach = d.fach; keep.order = d.order; }
+    for (const s of PHOTO_SIDES) if (!S.photos.has(pkey(keep.id, s)) && S.photos.has(pkey(d.id, s))) await setPhoto(keep.id, s, S.photos.get(pkey(d.id, s)), 0, 0);
+    S.books = S.books.filter(b => b.id !== d.id);
+    await db.del('books', d.id);
+    await removeAllPhotos(d.id);
+  }
+  await saveBook(keep);
+  // Reihenfolge in den Fächern neu durchzählen
+  const changed = [];
+  for (const sh of S.shelves) sh.faecher.forEach((_, f) => S.books.filter(b => b.shelfId === sh.id && b.fach === f).sort(byOrder).forEach((b, i) => { if (b.order !== i) { b.order = i; changed.push(b); } }));
+  if (changed.length) await db.putMany('books', changed);
+  return sorted.length - 1;
+}
+
+function openDuplicates() {
+  const groups = findDuplicateGroups();
+  if (!groups.length) { toast('Keine doppelten Bücher gefunden.'); return; }
+  const n = groups.reduce((s, g) => s + g.length - 1, 0);
+  const body = h('div', { class: 'col' },
+    h('div', { class: 'hint' }, `${groups.length} Bücher sind mehrfach vorhanden (${n} überzählige Einträge). Beim Zusammenführen bleibt der Eintrag mit den meisten Angaben (Regalplatz, Fotos, Bewertung …), fehlende Angaben und Fotos werden übernommen, die übrigen werden entfernt. Mach vorher ein Backup.`),
+    groups.map(g => h('div', { class: 'card' }, h('b', {}, g[0].title || '(ohne Titel)'), h('div', { class: 'muted small' }, `${g.length}× · ${g[0].authors || ''}`))));
+  sheet({ title: 'Doppelte Bücher', body, actions: [
+    { label: 'Abbrechen', onclick: c => c(true) },
+    { label: `Alle zusammenführen (${n})`, kind: 'primary', onclick: async c => {
+      if (!(await confirmDlg(`${n} doppelte Einträge entfernen?`, 'Zusammenführen', true))) return;
+      let removed = 0; for (const g of groups) removed += await mergeGroup(g);
+      c(); render(); toast(`${removed} doppelte Einträge entfernt.`);
+    } },
+  ] });
+}
+
 async function importBookList(text) {
   let data;
   try { data = JSON.parse(text); } catch { throw new Error('Keine gültige JSON-Datei.'); }
   const rows = Array.isArray(data) ? data : data.books;
   if (!Array.isArray(rows) || !rows.length) throw new Error('Keine Bücher in der Datei gefunden.');
-  const key = b => normalizeIsbn(b.isbn) || ((b.title || '') + '|' + (b.authors || '')).toLowerCase();
-  const have = new Set(S.books.map(key));
+  const keysOf = b => [normalizeIsbn(b.isbn) ? 'i:' + normalizeIsbn(b.isbn) : '', nameKey(b) ? 'n:' + nameKey(b) : ''].filter(Boolean);
+  const key = b => keysOf(b)[0] || '';
+  const have = new Set(S.books.flatMap(keysOf));
   let added = 0, skipped = 0, resolved = 0;
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     if (!r.title && !r.isbn) continue;
-    if (have.has(key(r))) { skipped++; continue; }
+    if (keysOf(r).some(k => have.has(k))) { skipped++; continue; }
     const b = newBook();
     Object.assign(b, {
       isbn: normalizeIsbn(r.isbn) || '', title: r.title || '', authors: r.authors || '', series: r.series || '',
@@ -1186,7 +1256,7 @@ async function importBookList(text) {
     if (b.pages) b.thicknessCm = estThickness(b.pages);
     b.order = S.books.length;
     S.books.push(b);
-    have.add(key(b));
+    keysOf(b).forEach(k => have.add(k));
     await saveBook(b);
     added++;
   }
@@ -1592,6 +1662,7 @@ function viewMore() {
   });
   root.append(
     statsCard(), formatsCard(), seriesCard(), dataCard(),
+    h('div', { class: 'card' }, h('h3', {}, '🧹 Doppelte Bücher'), h('div', { class: 'muted small' }, 'Findet Bücher, die mehrfach angelegt sind (gleiche ISBN oder gleicher Titel und Autor:in), und führt sie zusammen.'), h('button', { class: 'btn', onclick: openDuplicates }, 'Doppelte suchen')),
     h('div', { class: 'card' },
       h('h3', {}, 'Bücherliste importieren'),
       h('p', { class: 'muted small' }, 'Fügt Bücher aus einer Listen-Datei (.json) hinzu, ohne vorhandene Daten zu ersetzen. Fehlende ISBNs, Seitenzahlen und Cover werden online gesucht (Internet nötig). Die Bücher landen auf dem Stapel.'),
