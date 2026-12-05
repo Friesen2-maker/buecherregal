@@ -104,7 +104,7 @@ export function paintFrame(c, t, version = '') {
   if (version) { c.font = `12px ${FONT}`; c.fillStyle = MUTED; c.fillText(version, W - 16 - c.measureText(version).width, H - 14); }
 }
 
-export function playIntro(version = '', duration = 2600) {
+export function playIntro(version = '', duration = 3000) {
   return new Promise(resolve => {
     const ov = document.createElement('div');
     ov.className = 'intro-ov';
@@ -129,7 +129,7 @@ export function playIntro(version = '', duration = 2600) {
       if (done) return;
       const t = Math.min(1, (now - t0) / duration);
       paintFrame(c, t, version);
-      if (t >= 1) setTimeout(end, 350); else requestAnimationFrame(step);
+      if (t >= 1) setTimeout(end, 2200); else requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
   });
