@@ -204,6 +204,7 @@ function renderSelBar() {
     h('div', { class: 'row' },
       h('button', { class: 'btn small', onclick: () => openBook(b.id) }, 'Details'),
       h('button', { class: 'btn small', onclick: async () => { await placeBook(b.id, null, null); S.selected = null; render(); } }, 'Zum Stapel'),
+      h('button', { class: 'btn small danger', onclick: () => deleteBook(b.id, b.title) }, '🗑 Entfernen'),
       h('button', { class: 'btn small', onclick: () => { S.selected = null; render(); } }, 'Abwählen')));
 }
 
@@ -519,6 +520,16 @@ async function startFromIsbn(isbn, chain) {
   bookSheet(b, true, { chain, autoLookup: true });
 }
 
+async function deleteBook(id, title) {
+  if (!(await confirmDlg(`„${title || 'Buch'}“ wirklich entfernen (inklusive Fotos)?`, 'Entfernen', true))) return false;
+  S.books = S.books.filter(b => b.id !== id);
+  if (S.selected === id) S.selected = null;
+  await db.del('books', id);
+  await removeAllPhotos(id);
+  render(); toast('Entfernt.');
+  return true;
+}
+
 function openBook(id) {
   const b = S.books.find(x => x.id === id);
   if (b) bookSheet(structuredClone(b), false);
@@ -684,11 +695,8 @@ function bookSheet(draft, isNew, opts = {}) {
     : [
       {
         label: 'Löschen', kind: 'danger', onclick: async c => {
-          if (!(await confirmDlg(`„${draft.title}“ wirklich löschen (inklusive Fotos)?`, 'Löschen', true))) return;
-          S.books = S.books.filter(b => b.id !== draft.id);
-          await db.del('books', draft.id);
-          await removeAllPhotos(draft.id);
-          saved = true; c(); render(); toast('Gelöscht.');
+          if (!(await deleteBook(draft.id, draft.title))) return;
+          saved = true; c();
         },
       },
       { label: 'Speichern', kind: 'primary', onclick: c => save(c, false) },
@@ -1089,6 +1097,11 @@ function viewWish() {
         h('b', {}, w.title || '(ohne Titel)'),
         h('div', { class: 'muted small' }, [w.authors, w.isbn].filter(Boolean).join(' · ')),
         h('div', { class: 'row wrap' },
+          h('button', { class: 'btn small danger', 'aria-label': 'Entfernen', onclick: async e => {
+            e.stopPropagation();
+            if (!(await confirmDlg(`„${w.title || 'Eintrag'}“ vom Wunschzettel entfernen?`, 'Entfernen', true))) return;
+            S.wishes = S.wishes.filter(x => x.id !== w.id); await removePhoto(w.id, 'wish'); await saveWishes(); render();
+          } }, '🗑'),
           h('a', { class: 'btn small', href: links.thalia, target: '_blank', rel: 'noopener', onclick: e => e.stopPropagation() }, 'Thalia'),
           h('a', { class: 'btn small', href: links.amazon, target: '_blank', rel: 'noopener', onclick: e => e.stopPropagation() }, 'Amazon')))));
   });
