@@ -229,3 +229,6 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 - **„Mehr“ heißt jetzt „Optionen“** (Tab unten und Titel).
 - **Neu: Optionen → 🎨 Anzeige & Beschriftung:** Schriftgröße der Beschriftungen (Fachbeschriftung am Regalboden und Regalnamen) per Schieberegler (ganz links = automatisch, folgt dem Zoom; Regalboden wird bei großer Schrift höher). Regalnamen: automatisch / immer oben / immer seitlich. Für seitliche Namen: Leserichtung (von unten nach oben oder von oben nach unten) und Ausrichtung (unten oder oben bündig). Die Einstellungen sind Teil der Profil-Einstellungen (im Backup).
 - **Seitliche Regalnamen** stehen jetzt in einer Zeile („Name · Anzahl“) und brechen nur um, wenn das Regal dafür zu niedrig ist. Am Handy (schmaler Bildschirm) bleiben die Namen im Automatik-Modus seitlich.
+
+## v1.31.1
+- **LICENSE-Datei** im Hauptordner (Alle Rechte vorbehalten, © 2026 Daniel Wiese; kein Kopieren/Verkaufen/kommerzielle Nutzung und keine Nutzung des Namens CLYDS ohne Erlaubnis; persönliche Nutzung der App erlaubt). Beim Hochladen auf GitHub mit in den Hauptordner legen. Keine Änderung an der App selbst.
