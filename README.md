@@ -134,3 +134,10 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 ## v1.22.1
 - **Fehler im Listen-Import behoben:** Standen Bücher schon im Regal (z. B. nach „Auto" oder einem früheren Import) und die Liste wies ihnen ein anderes Fach zu, blieben sie am alten Platz. Jetzt werden sie wirklich umgesetzt.
 - Der Button „📷 Foto" ist wieder entfernt (Sortierung nach Foto läuft über den Import mit Regal, Fach und Position, siehe Chat).
+
+## v1.22.2
+- ISBN-Suche: Die Meldung „Buchdatenbanken nicht erreichbar" erschien auch, wenn nur eine der Datenbanken nicht antwortete (z. B. die Nationalbibliothek, die der Browser oft sperrt). Jetzt kommt sie nur noch, wenn keine Datenbank geantwortet hat; sonst heißt es „keine Angaben gefunden".
+- ISBN-Nummern mit 979 (z. B. Selfpublisher bei Amazon) haben keine ISBN-10. Der Amazon-Link führt dafür jetzt auf die Amazon-Suche statt auf eine nicht vorhandene Produktseite.
+
+## v1.22.3
+- Buch-Dialog: unter der ISBN stehen Links „AbeBooks / Thalia / Goodreads / Amazon". Sie öffnen die Buchseite zur ISBN im Browser (die App liest dort nichts aus). Auch in der Meldung „keine Angaben gefunden" statt des einzelnen Amazon-Links.

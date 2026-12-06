@@ -55,6 +55,7 @@ async function getJson(url, out) {
     const r = await net(url, { signal: ctl.signal });
     clearTimeout(t);
     if (!r.ok) { out.httpErr = r.status; return null; }
+    out.reached = true; // mindestens eine Datenbank hat geantwortet
     return await r.json();
   } catch (e) {
     if (/nicht erlaubt/.test(e.message)) out.blocked = true; else out.netErr = true;
@@ -120,7 +121,7 @@ export async function lookupIsbn(isbn13) {
   const out = {
     isbn: isbn13, title: '', authors: '', pages: 0, publisher: '', year: '',
     coverUrl: '', previewLink: '', dims: null, formatGuess: '', source: '', description: '',
-    blocked: false, netErr: false, httpErr: 0,
+    blocked: false, netErr: false, httpErr: 0, reached: false,
   };
   const i10 = isbn13to10(isbn13);
   const G = 'https://www.googleapis.com/books/v1/volumes?maxResults=5&q=';

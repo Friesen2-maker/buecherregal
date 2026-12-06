@@ -999,9 +999,8 @@ function bookSheet(draft, isNew, opts = {}) {
     const info = await lookupIsbn(isbn);
     if (!info.title) {
       status.textContent = info.blocked ? 'Internetzugriff nicht erlaubt (Mobilfunk-Abfrage abgelehnt). Bitte im WLAN erneut versuchen.'
-        : (info.netErr || info.httpErr) ? 'Die Buchdatenbanken sind gerade nicht erreichbar (kein Netz oder Limit erreicht). Später erneut versuchen.'
-        : 'Zu dieser ISBN gibt es in den freien Datenbanken keine Angaben. Bitte Titel/Autor von Hand eintragen – Cover und Maße ergänzt die App danach.';
-      status.append(' ', h('a', { href: 'https://www.amazon.de/dp/' + (isbn13to10(isbn) || isbn), target: '_blank', rel: 'noopener' }, 'Bei Amazon ansehen'));
+        : ((info.netErr || info.httpErr) && !info.reached) ? 'Die Buchdatenbanken sind gerade nicht erreichbar (kein Netz oder Limit erreicht). Später erneut versuchen.'
+        : 'Zu dieser ISBN gibt es in den freien Datenbanken keine Angaben' + ((info.netErr || info.httpErr) ? ' (nicht alle Datenbanken haben geantwortet)' : '') + '. Bitte Titel/Autor von Hand eintragen – Cover und Maße ergänzt die App danach.';
     } else status.textContent = `Gefunden über ${info.source}.`;
     if (!draft.title) draft.title = info.title;
     if (!draft.authors) draft.authors = info.authors;
@@ -1132,6 +1131,7 @@ function bookSheet(draft, isNew, opts = {}) {
           h('button', { class: 'btn', onclick: async () => { try { const c = await scanBarcode(); if (c) { draft.isbn = c; build(); doLookup(); } } catch (e) { toast('Scanner nicht verfügbar: ' + (e.message || e)); } } }, '📷'),
           h('button', { class: 'btn', onclick: doLookup }, '🔎'))),
       status,
+      shopLinks(draft.isbn) ? h('div', { class: 'row wrap' }, h('span', { class: 'muted small' }, 'Nachschlagen:'), ...shopLinks(draft.isbn)) : null,
       field('Titel', text('title', { placeholder: 'Titel' })),
       field('Autor:in', text('authors', { placeholder: 'Vorname Nachname' })),
       field('Verlag', text('publisher', { placeholder: 'z. B. Heyne, Lyx, dtv' })),
@@ -1646,6 +1646,19 @@ async function importBookList(text) {
   }
   render();
   return { added, skipped, resolved, placed, noShelf: [...noShelf] };
+}
+
+// Links zu Buchseiten (öffnen im Browser, die App liest dort nichts aus)
+function shopLinks(isbn) {
+  const i = normalizeIsbn(isbn);
+  if (!i) return null;
+  const i10 = isbn13to10(i);
+  return [
+    ['AbeBooks', 'https://www.abebooks.de/servlet/SearchResults?isbn=' + i],
+    ['Thalia', thaliaUrl(i)],
+    ['Goodreads', 'https://www.goodreads.com/search?q=' + i],
+    ['Amazon', i10 ? 'https://www.amazon.de/dp/' + i10 : 'https://www.amazon.de/s?k=' + i],
+  ].map(([t, u]) => h('a', { class: 'btn small', href: u, target: '_blank', rel: 'noopener' }, t));
 }
 
 // ---------------------------------------------------------------- Wunschzettel
