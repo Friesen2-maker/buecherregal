@@ -31,8 +31,8 @@ function releaseMarker() {
   }, 0);
 }
 
-export function sheet({ title, body, actions = [], onClose, wide = false, cls = '' }) {
-  const back = h('div', { class: 'sheet-back' });
+export function sheet({ title, body, actions = [], onClose, wide = false, cls = '', floating = false }) {
+  const back = h('div', { class: 'sheet-back' + (floating ? ' floating' : '') });
   const box = h('div', { class: 'sheet' + (wide ? ' wide' : '') + (cls ? ' ' + cls : '') });
   let closed = false;
   const api = { el: back, box, close };
@@ -46,7 +46,30 @@ export function sheet({ title, body, actions = [], onClose, wide = false, cls = 
     if (!fromPop) releaseMarker();
     if (cancel) onClose?.();
   }
-  const head = h('div', { class: 'sheet-head' }, h('h2', {}, title), h('button', { class: 'icon-btn', 'aria-label': 'Schließen', onclick: () => close(true) }, '✕'));
+  const head = h('div', { class: 'sheet-head' }, h('h2', {}, title),
+    h('span', { class: 'head-btns' },
+      floating ? h('button', { class: 'icon-btn', 'aria-label': 'Einklappen', title: 'Ein-/ausklappen', onclick: () => box.classList.toggle('collapsed') }, '▾') : null,
+      h('button', { class: 'icon-btn', 'aria-label': 'Schließen', onclick: () => close(true) }, '✕')));
+  if (floating) {
+    // Fenster am Kopf verschiebbar (Maus und Finger); der Hintergrund bleibt bedienbar
+    head.classList.add('drag-head');
+    head.addEventListener('pointerdown', e => {
+      if (e.target.closest('button') || e.button > 0) return;
+      const r = box.getBoundingClientRect();
+      const ox = e.clientX - r.left, oy = e.clientY - r.top;
+      box.classList.add('moved');
+      box.style.left = r.left + 'px'; box.style.top = r.top + 'px';
+      head.setPointerCapture?.(e.pointerId);
+      const mv = ev => {
+        const w = box.offsetWidth, hh = box.offsetHeight;
+        box.style.left = Math.max(-w + 80, Math.min(innerWidth - 80, ev.clientX - ox)) + 'px';
+        box.style.top = Math.max(0, Math.min(innerHeight - 40, ev.clientY - oy)) + 'px';
+      };
+      const up = () => { head.removeEventListener('pointermove', mv); head.removeEventListener('pointerup', up); head.removeEventListener('pointercancel', up); };
+      head.addEventListener('pointermove', mv); head.addEventListener('pointerup', up); head.addEventListener('pointercancel', up);
+      e.preventDefault();
+    });
+  }
   const bodyEl = h('div', { class: 'sheet-body' }, body);
   box.append(head, bodyEl);
   if (actions.length) {
@@ -55,10 +78,10 @@ export function sheet({ title, body, actions = [], onClose, wide = false, cls = 
   }
   back.append(box);
   document.body.append(back);
-  document.body.classList.add('noscroll');
+  if (!floating) document.body.classList.add('noscroll');
   if (!marked()) history.pushState({ sheet: true }, '');
   stack.push(api);
-  back.addEventListener('mousedown', e => { if (e.target === back) close(true); });
+  if (!floating) back.addEventListener('mousedown', e => { if (e.target === back) close(true); });
   api.body = bodyEl;
   return api;
 }

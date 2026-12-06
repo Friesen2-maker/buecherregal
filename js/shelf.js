@@ -113,7 +113,7 @@ function fillFach(inside, list, ctx, hCm, wCm, addGap) {
 }
 
 // Fach ohne Platz für Bücher: ausgegraut (void) oder von einem verbundenen Fach verschluckt (skip)
-export const noFach = f => !f || !!f.void || !!f.skip;
+export const noFach = f => !f || !!f.void || !!f.skip || !!f.nb; // nb = Fach vorhanden, aber nicht für Bücher
 // Spaltenbreiten / Zeilenhöhen (cm) einer Tabellen-Anordnung
 export function gridDims(shelf) {
   const cols = Math.max(1, shelf.cols || 1), rows = Math.max(1, Math.ceil(shelf.faecher.length / cols));
@@ -135,18 +135,19 @@ export function gridDims(shelf) {
 const isGrid = shelf => shelf.faecher.some(f => f.skip || (f.cs || 1) > 1 || (f.rs || 1) > 1);
 
 // Kapazitätsanzeige am Regalboden; bei zu vollem Fach als Knopf (Tipp öffnet die Liste der überstehenden Bücher)
-function capEl(over, used, f, shelfId, i) {
-  const txt = (over ? '⚠ ' : '') + `${fmtCm(used)} / ${fmtCm(f.w)} cm`;
+function capEl(over, used, f, shelfId, i, ctx) {
+  const txt = f.nb ? `Fach ${i + 1} · nicht für Bücher` : (over ? '⚠ ' : '') + (ctx?.locked?.has(shelfId + ':' + i) ? '🔒 ' : '') + `Fach ${i + 1} · ${fmtCm(f.w)} cm`;
+  const tip = `${fmtCm(used)} / ${fmtCm(f.w)} cm belegt`;
   return over
-    ? h('button', { type: 'button', class: 'cap cap-warn', dataset: { shelf: shelfId, fach: i }, 'aria-label': 'Fach zu voll – Details anzeigen' }, txt)
-    : h('span', { class: 'cap' }, txt);
+    ? h('button', { type: 'button', class: 'cap cap-warn', title: tip, dataset: { shelf: shelfId, fach: i }, 'aria-label': 'Fach zu voll – Details anzeigen' }, txt)
+    : h('span', { class: 'cap', title: tip }, txt);
 }
 
 function fachEl(shelf, f, i, fachBooks, ctx, wPx, hCm, extra) {
   const ppc = ctx.ppc;
-  const list = fachBooks[i] || [];
+  const list = f.nb ? [] : (fachBooks[i] || []);
   const used = fachUsed(list, ctx.capMode || ctx.mode);
-  const fach = h('div', { class: 'fach', dataset: { shelf: shelf.id, fach: i }, style: { ...(wPx ? { width: wPx + 'px' } : {}), ...(extra || {}) } });
+  const fach = h('div', { class: 'fach' + (f.nb ? ' nb' : ''), dataset: { shelf: shelf.id, fach: i }, style: { ...(wPx ? { width: wPx + 'px' } : {}), ...(extra || {}) } });
   const inside = h('div', { class: 'fach-in' + (ctx.showDims ? ' ruler' : ''), style: { height: hCm * ppc + 'px', '--ppc5': ppc * 5 + 'px' } });
   let gapDone = false;
   const addGap = () => { if (!gapDone) { gapDone = true; inside.append(h('div', { class: 'fach-gap' })); } };
@@ -155,7 +156,7 @@ function fachEl(shelf, f, i, fachBooks, ctx, wPx, hCm, extra) {
   if (!list.length && ctx.sortMode) inside.append(h('div', { class: 'fach-empty' }, 'hier ablegen'));
   const over = used > f.w + 0.01;
   if (over) inside.classList.add('over');
-  fach.append(inside, h('div', { class: 'board' + (over ? ' over' : '') }, capEl(over, used, f, shelf.id, i)));
+  fach.append(inside, h('div', { class: 'board' + (over ? ' over' : '') }, capEl(over, used, f, shelf.id, i, ctx)));
   return fach;
 }
 
@@ -179,9 +180,9 @@ export function renderRegal(shelf, fachBooks, ctx) {
         row.append(h('div', { class: 'fach void', style: { width: f.w * ppc + 'px' } }, h('div', { style: { height: f.h * ppc + 17 + 'px' } })));
         continue;
       }
-      const list = fachBooks[i] || [];
+      const list = f.nb ? [] : (fachBooks[i] || []);
       const used = fachUsed(list, ctx.capMode || ctx.mode);
-      const fach = h('div', { class: 'fach', dataset: { shelf: shelf.id, fach: i }, style: { width: f.w * ppc + 'px' } });
+      const fach = h('div', { class: 'fach' + (f.nb ? ' nb' : ''), dataset: { shelf: shelf.id, fach: i }, style: { width: f.w * ppc + 'px' } });
       const inside = h('div', { class: 'fach-in' + (ctx.showDims ? ' ruler' : ''), style: { height: f.h * ppc + 'px', '--ppc5': ppc * 5 + 'px' } });
       if (ctx.showDims) for (let cm = 5; cm < f.h; cm += 5) inside.append(h('span', { class: 'ruler-t', style: { bottom: cm * ppc + 'px' } }, cm));
       let gapDone = false;
@@ -191,7 +192,7 @@ export function renderRegal(shelf, fachBooks, ctx) {
       if (!list.length && ctx.sortMode) inside.append(h('div', { class: 'fach-empty' }, 'hier ablegen'));
       const over = used > f.w + 0.01;
       if (over) inside.classList.add('over');
-      fach.append(inside, h('div', { class: 'board' + (over ? ' over' : '') }, capEl(over, used, f, shelf.id, i)));
+      fach.append(inside, h('div', { class: 'board' + (over ? ' over' : '') }, capEl(over, used, f, shelf.id, i, ctx)));
       row.append(fach);
     }
     body.append(row);

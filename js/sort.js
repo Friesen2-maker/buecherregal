@@ -38,20 +38,33 @@ export function autoSort(books, shelves, opts) {
   const margin = opts.margin ?? 0.3;
   const slots = [];
   shelves.filter(s => opts.shelfIds.includes(s.id)).forEach(s =>
-    s.faecher.forEach((f, i) => noFach(f) || (opts.skip && opts.skip.has(s.id + ':' + i)) || slots.push({ shelfId: s.id, fach: i, w: f.w - margin, used: 0, list: [], genre: null })));
+    s.faecher.forEach((f, i) => noFach(f) || (opts.skip && opts.skip.has(s.id + ':' + i)) || slots.push({ shelfId: s.id, fach: i, w: f.w - margin, h: f.h, used: 0, list: [], genre: null, flats: [] })));
+  // Liegende Bücher bleiben im Fach (am Ende, als ein Stapel) und belegen Breite in Höhe ihrer Rückenlänge
+  for (const fb of (opts.flats || [])) {
+    const sl = slots.find(x => x.shelfId === fb.shelfId && x.fach === fb.fach);
+    if (sl) { sl.flats.push(fb); sl.used = Math.max(sl.used, fb.heightCm); }
+  }
   let si = 0;
   const stack = [];
   for (const b of sorted) {
     const w = footprint(b, opts.mode);
     if (opts.newFachPerGenre && slots[si] && slots[si].list.length && slots[si].genre !== (b.genre || '')) si++;
-    while (si < slots.length && slots[si].list.length && slots[si].used + w > slots[si].w) si++;
-    if (si >= slots.length) { stack.push(b); continue; }
-    slots[si].list.push(b);
-    slots[si].used += w;
-    slots[si].genre = b.genre || '';
+    // Erstes Fach ab si, in das das Buch nach Breite UND Höhe passt; Fächer, die nur an der Breite scheitern, sind „voll“ und werden übersprungen
+    let j = si;
+    while (j < slots.length) {
+      const sl = slots[j];
+      const tallOk = !sl.h || b.heightCm <= sl.h + 0.01;
+      if (tallOk && sl.used + w <= sl.w + 1e-9) break;
+      if (tallOk && j === si) si++;
+      j++;
+    }
+    if (j >= slots.length) { stack.push(b); continue; }
+    const sl = slots[j];
+    sl.list.push(b); sl.used += w; sl.genre = b.genre || '';
   }
   const out = [];
-  slots.forEach(s => s.list.forEach((b, i) => out.push({ id: b.id, shelfId: s.shelfId, fach: s.fach, order: i })));
+  slots.forEach(s => { s.list.forEach((b, i) => out.push({ id: b.id, shelfId: s.shelfId, fach: s.fach, order: i }));
+    [...s.flats].sort((a, b) => (a.order || 0) - (b.order || 0)).forEach((b, i) => out.push({ id: b.id, shelfId: s.shelfId, fach: s.fach, order: s.list.length + i })); });
   stack.forEach((b, i) => out.push({ id: b.id, shelfId: null, fach: null, order: i }));
   return out;
 }

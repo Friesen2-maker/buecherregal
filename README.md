@@ -207,3 +207,13 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 
 ## v1.28.0
 - **Auto-Sortierung: Regale und Fächer ausnehmen.** Abgewählte Regale werden nicht mehr angefasst (ihre Bücher bleiben stehen, es kommt nichts dazu). Zusätzlich gibt es unter den gewählten Regalen eine Fächerliste (Fach · Anzahl Bücher): Antippen setzt 🔒 = „perfekt sortiert, nicht anfassen“. Fixierte Fächer behalten ihre Bücher und werden nicht aufgefüllt. Die Fixierung wird gemerkt (pro Profil, im Backup enthalten); sie hängt an der Fachnummer – ändert man den Regalaufbau, sollte man sie prüfen. Die Vorschau zeigt, wie viele Bücher stehen bleiben.
+
+## v1.29.0
+- **Regalboden:** zeigt jetzt „Fach N · Breite cm“ (🔒 bei fixiertem Fach) statt der belegten cm; die belegten cm stehen im Tooltip. Bei zu vollem Fach bleibt die Warnung.
+- **Auto-Sortierung als schwebendes Fenster:** am Kopf verschiebbar (Maus/Finger), ▾ klappt es ein, der Hintergrund (Regale ansehen, scrollen, ziehen) bleibt bedienbar.
+- **Fixierte Fächer 🔒 werden sofort gespeichert** (kein erneutes Sperren nötig), dazu „Alle belegten fixieren“ / „Alle lösen“ pro Regal.
+- **Auto-Sortierung beachtet jetzt Höhe und liegende Bücher:** ein Buch kommt nur in ein Fach, in das es nach Höhe passt; liegende Bücher bleiben im Fach (am Ende) und ihre Breite wird mitgerechnet – so stehen keine Bücher mehr über die Regalwand hinaus.
+- **Aufstellen eines liegenden Buchs:** die Ablage-Markierung zeigte bisher auf die Position rechts vom Stapel, obwohl das Buch direkt hinter das linke Buch kam. Sie zeigt jetzt die tatsächliche Position.
+
+## v1.30.0
+- **Drei Zustände pro Regalfeld** (Regal bearbeiten): „Fach für Bücher“, „Fach, nicht für Bücher“ und „Nicht vorhanden“. Ein Fach „nicht für Bücher“ bleibt im Regal sichtbar (schraffiert, Beschriftung „Fach N · nicht für Bücher“), nimmt aber keine Bücher an: Auto-Sortierung, Ziehen/Ablegen, Import und Fixierung überspringen es, die Fachnummern bleiben gleich. „Nicht vorhanden“ ist die bisherige Leerfläche (z. B. oberes Dreieck der Stufe). Bisher ausgegraute Felder bleiben „Nicht vorhanden“ – echte, nur nicht genutzte Fächer bitte einmal auf „nicht für Bücher“ umstellen. Bücher, die noch in einem so umgestellten Fach stehen, kommen beim Speichern auf den Stapel.

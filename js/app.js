@@ -284,6 +284,7 @@ function ctx(extra = {}) {
     ppc: S.settings.ppc, mode: S.settings.mode, capMode: 'spine', showDims: !!S.settings.showDims,
     selectedId: S.selected, sortMode: S.sortMode || S.fitMode, hitIds: S.hitIds, foundId: S.foundId,
     photo: (b, side) => photoUrl(b.id, side),
+    locked: new Set(S.settings.autoLock || []),
     coverFallback, color: defaultColor, ...extra,
   };
 }
@@ -629,7 +630,7 @@ function enableDrag(wall, stackBox) {
     const sb = stackBox.getBoundingClientRect();
     if (x >= sb.left && x <= sb.right && y >= sb.top && y <= sb.bottom) return { stack: true };
     let best = null, bd = 70;
-    wall.querySelectorAll('.fach:not(.void)').forEach(f => {
+    wall.querySelectorAll('.fach:not(.void):not(.nb)').forEach(f => {
       const r = (f.querySelector('.fach-in') || f).getBoundingClientRect();
       const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
       const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
@@ -655,9 +656,13 @@ function enableDrag(wall, stackBox) {
     const rightStart = Rr.length ? rect(Rr[0]).left : best.r.right;
     const anchor = x < (leftEnd + rightStart) / 2 ? 'l' : 'r';
     let index, lx;
+    // Die Markierung zeigt, wo das Buch nach dem Herausnehmen landet: Bücher rechts vom gezogenen Buch rücken um dessen Breite nach links
+    const srcR = best.f.contains(drag.src) ? drag.src.getBoundingClientRect() : null;
+    const srcSolo = !drag.src.classList.contains('flat') || !(drag.src.previousElementSibling?.classList.contains('flat') || drag.src.nextElementSibling?.classList.contains('flat'));
+    const shiftAt = x0 => (srcR && srcSolo && srcR.right <= x0 + 0.5 ? srcR.width : 0);
     if (anchor === 'l') {
       index = cnt(L);
-      lx = index < L.length ? rect(L[index]).left : leftEnd;
+      lx = index < L.length ? rect(L[index]).left - shiftAt(rect(L[index]).left) : leftEnd - shiftAt(leftEnd);
     } else {
       const k = cnt(Rr);
       index = L.length + k;
@@ -1488,10 +1493,10 @@ function shelfSheet(draft, isNew, note = '') {
       if (f.skip) return;
       const [r, c] = rc(i);
       grid.append(h('button', {
-        type: 'button', class: 'gp-cell' + (f.void ? ' void' : '') + (i === sel ? ' sel' : ''),
+        type: 'button', class: 'gp-cell' + (f.void ? ' void' : '') + (f.nb ? ' nb' : '') + (i === sel ? ' sel' : ''),
         style: { gridColumn: `${c + 1} / span ${f.cs || 1}`, gridRow: `${r + 1} / span ${f.rs || 1}` },
         onclick: () => { sel = i; build(); },
-      }, h('b', {}, f.void ? '▨' : `Fach ${i + 1}`), f.void ? h('span', { class: 'small' }, 'kein Fach') : null));
+      }, h('b', {}, f.void ? '▨' : `Fach ${i + 1}`), f.void ? h('span', { class: 'small' }, 'nicht vorhanden') : f.nb ? h('span', { class: 'small' }, 'nicht für Bücher') : null));
     });
     return grid;
   }
@@ -1505,13 +1510,14 @@ function shelfSheet(draft, isNew, note = '') {
         h('select', { class: 'in', onchange: e => { draft.theme = e.target.value; } }, Object.entries(THEMES).map(([k, l]) => h('option', { value: k, selected: draft.theme === k }, l)))),
       h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Notiz zum Regal (optional)'), h('textarea', { class: 'in', rows: 2, placeholder: 'z. B. Standort, Reihenfolge, was hier hin soll …', oninput: e => { draft.memo = e.target.value; } }, draft.memo || '')),
       h('h3', {}, 'Aufbau wie eine Tabelle'),
-      h('div', { class: 'muted small' }, 'Lege Zeilen und Spalten fest. Tippe dann ein Feld an: Du kannst es ausgrauen (kein Fach, z. B. Platz für eine Deko), mit dem Nachbarn verbinden (Zwischenwand entfällt) oder wieder trennen. Bücher in ausgegrauten oder verbundenen Feldern kommen beim Speichern auf den Stapel.'),
+      h('div', { class: 'muted small' }, 'Lege Zeilen und Spalten fest. Tippe dann ein Feld an: Du kannst es als „Fach, nicht für Bücher“ (bleibt sichtbar, z. B. für Deko) oder „Nicht vorhanden“ (Leerfläche) kennzeichnen, mit dem Nachbarn verbinden (Zwischenwand entfällt) oder wieder trennen. Bücher in ausgegrauten oder verbundenen Feldern kommen beim Speichern auf den Stapel.'),
       h('div', { class: 'row' },
         h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Zeilen (übereinander)'), h('input', { class: 'in', type: 'number', min: 1, max: 14, value: rows, onchange: e => { rows = clamp(Math.round(num(e.target.value, 1)), 1, 14); resize(); build(); } })),
         h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Spalten (nebeneinander)'), h('input', { class: 'in', type: 'number', min: 1, max: 8, value: draft.cols, onchange: e => { draft.cols = clamp(Math.round(num(e.target.value, 1)), 1, 8); resize(); build(); } }))),
       preview(),
       h('div', { class: 'gp-tools' },
-        h('button', { type: 'button', class: 'btn small', onclick: () => { if (f.void) delete f.void; else { f.void = true; } build(); } }, f.void ? '▢ Als Fach nutzen' : '▨ Ausgrauen'),
+        ...[['', '▢ Fach für Bücher'], ['nb', '▣ Fach, nicht für Bücher'], ['void', '▨ Nicht vorhanden']].map(([k, l]) =>
+          h('button', { type: 'button', class: 'btn small' + ((k ? !!f[k] : !f.void && !f.nb) ? ' primary' : ''), onclick: () => { delete f.void; delete f.nb; if (k) f[k] = true; build(); } }, l)),
         h('button', { type: 'button', class: 'btn small', onclick: () => mergeBy(1, 0) }, '⇥ Mit rechts verbinden'),
         h('button', { type: 'button', class: 'btn small', onclick: () => mergeBy(0, 1) }, '⤓ Mit unten verbinden'),
         (f.cs || 1) > 1 || (f.rs || 1) > 1 ? h('button', { type: 'button', class: 'btn small', onclick: split }, '✂ Trennen') : null),
@@ -1593,7 +1599,8 @@ function openAutoSort() {
   const lk = (sh, i) => sh.id + ':' + i;
   const inScope = b => !b.shelfId || (shelfIds.has(b.shelfId) && !locked.has(b.shelfId + ':' + b.fach));
   const skipSet = () => new Set(S.shelves.flatMap(sh => sh.faecher.map((_, i) => lk(sh, i)).filter(k => locked.has(k))));
-  const compute = () => autoSort(physBooks().filter(b => !b.flat && inScope(b)), S.shelves, { order: opt.order, genreOrder: order, newFachPerGenre: opt.newFach, mode: 'spine', shelfIds: [...shelfIds], skip: skipSet() });
+  const compute = () => autoSort(physBooks().filter(b => !b.flat && inScope(b)), S.shelves, { order: opt.order, genreOrder: order, newFachPerGenre: opt.newFach, mode: 'spine', shelfIds: [...shelfIds], skip: skipSet(), flats: physBooks().filter(b => b.flat && b.shelfId && inScope(b)) });
+  const persistLocks = async () => { S.settings.autoLock = [...locked]; await saveSettings(); render(); };
   const fachCount = (sh, i) => physBooks().filter(b => b.shelfId === sh.id && b.fach === i).length;
   function build() {
     const res = compute();
@@ -1607,7 +1614,10 @@ function openAutoSort() {
       ...S.shelves.filter(sh => shelfIds.has(sh.id)).flatMap(sh => [
         h('h3', {}, 'Fächer in „' + sh.name + '“ – antippen = fixieren'),
         h('div', { class: 'chips' }, sh.faecher.map((f, i) => noFach(f) ? null
-          : chip((locked.has(lk(sh, i)) ? '🔒 ' : '') + 'Fach ' + (i + 1) + ' · ' + fachCount(sh, i), locked.has(lk(sh, i)), () => { const k = lk(sh, i); if (locked.has(k)) locked.delete(k); else locked.add(k); build(); })).filter(Boolean)),
+          : chip((locked.has(lk(sh, i)) ? '🔒 ' : '') + 'Fach ' + (i + 1) + ' · ' + fachCount(sh, i), locked.has(lk(sh, i)), () => { const k = lk(sh, i); if (locked.has(k)) locked.delete(k); else locked.add(k); persistLocks(); build(); })).filter(Boolean)),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn small', onclick: () => { sh.faecher.forEach((f, i) => { if (!noFach(f) && fachCount(sh, i)) locked.add(lk(sh, i)); }); persistLocks(); build(); } }, '🔒 Alle belegten fixieren'),
+          h('button', { class: 'btn small', onclick: () => { sh.faecher.forEach((_, i) => locked.delete(lk(sh, i))); persistLocks(); build(); } }, '🔓 Alle lösen')),
       ]),
       h('h3', {}, 'Reihenfolge der Genres'),
       h('div', { class: 'col' }, order.map((g, i) => h('div', { class: 'row genre-row' },
@@ -1622,7 +1632,7 @@ function openAutoSort() {
       summary);
   }
   sheet({
-    title: 'Automatisch sortieren', body, wide: true,
+    title: 'Automatisch sortieren', body, floating: true,
     actions: [
       { label: 'Abbrechen', onclick: c => c(true) },
       {

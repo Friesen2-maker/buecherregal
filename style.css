@@ -319,3 +319,17 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
 .wall { cursor: grab; }
 .wall.panning { cursor: grabbing; user-select: none; }
 .wall.panning * { cursor: grabbing !important; }
+
+/* Schwebendes, verschiebbares Fenster (Auto-Sortierung) */
+.sheet-back.floating { background: transparent; pointer-events: none; align-items: flex-end; }
+.sheet-back.floating .sheet { pointer-events: auto; max-width: 440px; max-height: 70dvh; border-radius: 16px; box-shadow: 0 8px 34px #000c; border: 1px solid #ffffff22; }
+.sheet-back.floating .sheet.moved { position: fixed; margin: 0; }
+.drag-head { cursor: move; touch-action: none; user-select: none; }
+.head-btns { display: inline-flex; gap: 2px; }
+.sheet.collapsed .sheet-body, .sheet.collapsed .sheet-foot { display: none; }
+
+/* Fach vorhanden, aber nicht für Bücher */
+.fach.nb .fach-in { background: repeating-linear-gradient(45deg, #00000014 0 8px, transparent 8px 16px); }
+.fach.nb { opacity: .85; }
+.fach.nb .cap { font-style: italic; opacity: .8; }
+.gp-cell.nb { background: repeating-linear-gradient(45deg, #ffffff10 0 6px, transparent 6px 12px); opacity: .8; }
