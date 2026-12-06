@@ -38,7 +38,7 @@ export function autoSort(books, shelves, opts) {
   const margin = opts.margin ?? 0.3;
   const slots = [];
   shelves.filter(s => opts.shelfIds.includes(s.id)).forEach(s =>
-    s.faecher.forEach((f, i) => noFach(f) || slots.push({ shelfId: s.id, fach: i, w: f.w - margin, used: 0, list: [], genre: null })));
+    s.faecher.forEach((f, i) => noFach(f) || (opts.skip && opts.skip.has(s.id + ':' + i)) || slots.push({ shelfId: s.id, fach: i, w: f.w - margin, used: 0, list: [], genre: null })));
   let si = 0;
   const stack = [];
   for (const b of sorted) {

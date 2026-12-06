@@ -1588,15 +1588,27 @@ function openAutoSort() {
   const summary = h('div', { class: 'hint' });
   const body = h('div', { class: 'bookform' });
 
-  const compute = () => autoSort(physBooks().filter(b => !b.flat), S.shelves, { order: opt.order, genreOrder: order, newFachPerGenre: opt.newFach, mode: 'spine', shelfIds: [...shelfIds] });
+  // Fixierte Fächer (Haken = „perfekt sortiert“) bleiben unberührt; ebenso alle Bücher in abgewählten Regalen
+  const locked = new Set(S.settings.autoLock || []);
+  const lk = (sh, i) => sh.id + ':' + i;
+  const inScope = b => !b.shelfId || (shelfIds.has(b.shelfId) && !locked.has(b.shelfId + ':' + b.fach));
+  const skipSet = () => new Set(S.shelves.flatMap(sh => sh.faecher.map((_, i) => lk(sh, i)).filter(k => locked.has(k))));
+  const compute = () => autoSort(physBooks().filter(b => !b.flat && inScope(b)), S.shelves, { order: opt.order, genreOrder: order, newFachPerGenre: opt.newFach, mode: 'spine', shelfIds: [...shelfIds], skip: skipSet() });
+  const fachCount = (sh, i) => physBooks().filter(b => b.shelfId === sh.id && b.fach === i).length;
   function build() {
     const res = compute();
     const placed = res.filter(r => r.shelfId).length, stack = res.length - placed;
-    summary.textContent = `Ergebnis: ${placed} Bücher in den Regalen, ${stack} auf dem Stapel${stack ? ' (Platz reicht nicht – Regal hinzufügen oder Maße prüfen)' : ''}.`;
+    const kept = physBooks().filter(b => !b.flat && b.shelfId && !inScope(b)).length;
+    summary.textContent = `Ergebnis: ${placed} Bücher werden verteilt (${stack} davon landen auf dem Stapel${stack ? ' – Platz reicht nicht, Regal hinzufügen oder Fixierung lösen' : ''}). ${kept} Bücher bleiben unverändert stehen.`;
     setChildren(body,
-      h('p', { class: 'muted small' }, 'Verteilt ALLE Bücher neu auf die gewählten Regale – nach Genre, dann Autor:in oder Reihe, dann Band. Die Rechnung nutzt die Rückenbreiten. Danach kannst du per „Sortieren“ von Hand nachbessern.'),
-      h('h3', {}, 'Regale'),
+      h('p', { class: 'muted small' }, 'Verteilt die Bücher neu auf die gewählten Regale – nach Genre, dann Autor:in oder Reihe, dann Band. Abgewählte Regale und fixierte Fächer (🔒) werden nicht angefasst: ihre Bücher bleiben stehen und es kommt nichts dazu. Danach kannst du per „Sortieren“ von Hand nachbessern.'),
+      h('h3', {}, 'Regale (Haken = wird sortiert)'),
       h('div', { class: 'chips' }, S.shelves.map(sh => chip(sh.name, shelfIds.has(sh.id), () => { if (shelfIds.has(sh.id)) shelfIds.delete(sh.id); else shelfIds.add(sh.id); build(); }))),
+      ...S.shelves.filter(sh => shelfIds.has(sh.id)).flatMap(sh => [
+        h('h3', {}, 'Fächer in „' + sh.name + '“ – antippen = fixieren'),
+        h('div', { class: 'chips' }, sh.faecher.map((f, i) => noFach(f) ? null
+          : chip((locked.has(lk(sh, i)) ? '🔒 ' : '') + 'Fach ' + (i + 1) + ' · ' + fachCount(sh, i), locked.has(lk(sh, i)), () => { const k = lk(sh, i); if (locked.has(k)) locked.delete(k); else locked.add(k); build(); })).filter(Boolean)),
+      ]),
       h('h3', {}, 'Reihenfolge der Genres'),
       h('div', { class: 'col' }, order.map((g, i) => h('div', { class: 'row genre-row' },
         h('span', { class: 'grow' }, g || '(ohne Genre)'),
@@ -1616,9 +1628,9 @@ function openAutoSort() {
       {
         label: 'Verteilen', kind: 'primary', onclick: async c => {
           if (!shelfIds.size) { toast('Bitte mindestens ein Regal wählen.'); return; }
-          if (!(await confirmDlg('Alle Bücher werden neu verteilt. Fortfahren?', 'Verteilen'))) return;
+          if (!(await confirmDlg('Die Bücher in den nicht fixierten Fächern werden neu verteilt. Fortfahren?', 'Verteilen'))) return;
           await applyPlacements(compute());
-          S.settings.genreOrder = order; S.settings.sortOrder = opt.order; S.settings.newFach = opt.newFach;
+          S.settings.autoLock = [...locked]; S.settings.genreOrder = order; S.settings.sortOrder = opt.order; S.settings.newFach = opt.newFach;
           await saveSettings();
           S.selected = null; c(); render(); toast('Sortiert.');
         },

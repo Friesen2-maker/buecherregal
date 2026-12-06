@@ -204,3 +204,6 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 
 ## v1.27.2
 - **Regalwand mit der Maus ziehen:** Am PC lässt sich die Wand jetzt mit gedrückter linken Maustaste greifen und verschieben (seitlich zu anderen Regalen, auch nach oben/unten), ohne den Scrollbalken unten zu benutzen. Auch auf einem Buch gedrückt halten und ziehen verschiebt die Wand; Bücher umsortieren geht weiterhin per langem Druck (halten, dann ziehen). Auf dem Handy ändert sich nichts.
+
+## v1.28.0
+- **Auto-Sortierung: Regale und Fächer ausnehmen.** Abgewählte Regale werden nicht mehr angefasst (ihre Bücher bleiben stehen, es kommt nichts dazu). Zusätzlich gibt es unter den gewählten Regalen eine Fächerliste (Fach · Anzahl Bücher): Antippen setzt 🔒 = „perfekt sortiert, nicht anfassen“. Fixierte Fächer behalten ihre Bücher und werden nicht aufgefüllt. Die Fixierung wird gemerkt (pro Profil, im Backup enthalten); sie hängt an der Fachnummer – ändert man den Regalaufbau, sollte man sie prüfen. Die Vorschau zeigt, wie viele Bücher stehen bleiben.
