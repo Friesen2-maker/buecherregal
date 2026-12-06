@@ -154,3 +154,13 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 - **Kopfzeile auf schmalen Handys (360 px und kleiner) repariert:** Seit v1.22.0 war die Seite im Regal-Tab um ca. 20 px zu breit (wackelte seitlich, Tab „Regal" angeschnitten). „Bibliothek von …" bricht jetzt in zwei Zeilen um und wird bei Platzmangel gekürzt. Geprüft bei 320, 360 und 412 px.
 - **ISBN-Suche offline:** Ohne Netz kam fälschlich „Mobilfunk-Abfrage abgelehnt, bitte im WLAN". Jetzt: „Die Buchdatenbanken sind gerade nicht erreichbar (kein Netz …)".
 - Geprüft (PC, Handy-Viewport mit Touch-Ereignissen): Buch anlegen/bearbeiten/löschen, Import (Datei), Backup (Download und Einspielen), Profile und „In Profil geben", Doppelte zusammenführen, Wunschzettel, Fotos aus der Galerie, Verleihen, Suche, Filter, Sortieren per Antippen und per Ziehen, Offline-Betrieb mit Service Worker, Mobilfunk-Nachfrage, Zurück-Taste bei Dialogen, kein seitliches Überlaufen in allen Tabs und Dialogen.
+
+## v1.24.0
+- **Genres:** Groß-/Kleinschreibung und doppelte Leerzeichen spielen keine Rolle mehr („Dark romance“ = „Dark Romance“). Beim Speichern, Importieren und beim App-Start werden alle Schreibweisen auf die häufigste (bzw. vorgegebene) vereinheitlicht. Filter, Vorschlagsliste, Statistik und Auto-Sortierung zählen sie zusammen.
+- **Genres verwalten** (Mehr → 🏷️ Genres): umbenennen, mit einem anderen Genre zusammenlegen (Namen des anderen eintippen) oder entfernen (leer lassen). Wirkt auf alle Bücher des aktiven Profils. Genres gelten pro Profil, es gibt keine profilübergreifende Liste.
+- **Serien (Mehr):** pro Reihe „🔎 Fehlende Bände suchen“ (Google Books, Deutsch): zeigt zu jedem fehlenden Band den Treffer samt ISBN, Shop-Links (AbeBooks, Thalia, Goodreads, Amazon) und „+ Wunsch“; bei keinem Treffer Shop-Suche nach „Reihe Band N“. Dazu Titel ab dem höchsten Band bzw. ohne erkennbare Bandnummer. Neu: Liste der Bücher mit Reihe, aber ohne Bandnummer (dort sind Lücken nicht erkennbar). Reihen werden unabhängig von Schreibweise (Punkte, Groß-/Kleinschreibung) zusammengefasst.
+- **Platzhalter prüfen** (Mehr → Doppelte Bücher): listet Einträge wie „Band 2 (Titel unleserlich)“ oder ohne Titel zum Öffnen oder Löschen.
+- Schon vorhanden und unverändert: Backup-Hinweis nach 14 Tagen mit Teilen-Knopf, Lesestatistik mit Jahresziel.
+
+## v1.24.1
+- Kopfzeile: „CLYDS Bücherregal“ und „Bibliothek von …“ stehen jetzt auf einer gemeinsamen Grundlinie; der Titel sitzt 1 px höher zum C. Gemessen mit Roboto (Android-Schrift) und Inter am PC, nicht auf dem Handy.

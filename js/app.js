@@ -188,6 +188,32 @@ const saveSettings = () => db.put('meta', { key: 'settings', value: S.settings }
 const saveBook = b => db.put('books', b);
 const saveShelf = s => db.put('shelves', s);
 
+// Genres: Groß-/Kleinschreibung und Leerzeichen sind egal ("Dark romance" = "dark  Romance")
+const gKey = g => String(g || '').trim().toLowerCase().replace(/\s*\/\s*/g, '/').replace(/\s+/g, ' ');
+function genreSpellings() {
+  const m = new Map(); // key -> Map(Schreibweise -> Anzahl)
+  S.books.forEach(b => { const g = String(b.genre || '').trim().replace(/\s+/g, ' '); if (!g) return; const k = gKey(g); const e = m.get(k) || new Map(); e.set(g, (e.get(g) || 0) + 1); m.set(k, e); });
+  return m;
+}
+function canonGenre(g) {
+  g = String(g || '').trim().replace(/\s+/g, ' ');
+  if (!g) return '';
+  const k = gKey(g);
+  const hint = GENRE_HINTS.find(x => gKey(x) === k);
+  if (hint) return hint;
+  const e = genreSpellings().get(k);
+  return e ? [...e.entries()].sort((a, b) => b[1] - a[1] || cmpDe(a[0], b[0]))[0][0] : g;
+}
+// Vereinheitlicht alle Schreibweisen auf die häufigste bzw. vorgegebene. Gibt die Zahl geänderter Bücher zurück.
+async function normalizeGenres() {
+  const changed = [];
+  const map = new Map();
+  for (const [k, e] of genreSpellings()) map.set(k, canonGenre([...e.keys()][0]));
+  S.books.forEach(b => { if (!b.genre) return; const c = map.get(gKey(b.genre)); if (c && c !== b.genre) { b.genre = c; changed.push(b); } });
+  if (changed.length) await db.putMany('books', changed);
+  return changed.length;
+}
+
 function fachLists(shelf) {
   const lists = shelf.faecher.map(() => []);
   S.books.forEach(b => { if (b.shelfId === shelf.id && lists[b.fach]) lists[b.fach].push(b); });
@@ -689,7 +715,7 @@ function viewBooks() {
   const root = h('div', { class: 'view list-view' });
   const q = h('input', { class: 'in', type: 'search', placeholder: 'Suchen: Titel, Autor:in, Reihe, ISBN', value: S.query });
   q.addEventListener('input', () => { S.query = q.value; refresh(); });
-  const genres = [...new Set(S.books.map(b => b.genre).filter(Boolean))].sort(cmpDe);
+  const genres = [...new Set(S.books.map(b => canonGenre(b.genre)).filter(Boolean))].sort(cmpDe);
   const gsel = h('select', { class: 'in', onchange: e => { S.genreFilter = e.target.value; refresh(); } },
     h('option', { value: '' }, 'Alle Genres'),
     genres.map(g => h('option', { value: g, selected: S.genreFilter === g }, g)),
@@ -705,7 +731,7 @@ function viewBooks() {
     const ql = S.query.trim().toLowerCase();
     let arr = S.books.filter(b => {
       if (S.genreFilter === '__stack') { if (b.shelfId && shelfById(b.shelfId)) return false; }
-      else if (S.genreFilter && b.genre !== S.genreFilter) return false;
+      else if (S.genreFilter && gKey(b.genre) !== gKey(S.genreFilter)) return false;
       if (S.statusFilter === 'unread' && b.read) return false;
       if (S.statusFilter === 'read' && !b.read) return false;
       if (S.statusFilter === 'rated' && !b.rating) return false;
@@ -1154,7 +1180,7 @@ function bookSheet(draft, isNew, opts = {}) {
 
   function build() {
     const scrollTop = s?.body?.scrollTop ?? 0;
-    const genres = [...new Set([...GENRE_HINTS, ...S.books.map(b => b.genre).filter(Boolean)])];
+    const genres = [...new Map([...GENRE_HINTS, ...S.books.map(b => b.genre).filter(Boolean)].map(g => [gKey(g), canonGenre(g)])).values()];
     const isbnIn = h('input', { class: 'in', inputmode: 'numeric', placeholder: 'ISBN-13', value: draft.isbn, oninput: e => { draft.isbn = e.target.value; } });
     setChildren(body,
       field('ISBN',
@@ -1230,6 +1256,7 @@ function bookSheet(draft, isNew, opts = {}) {
     draft.widthCm = clamp(draft.widthCm || 13.5, 5, 35);
     draft.thicknessCm = clamp(draft.thicknessCm || 2.5, 0.3, 12);
     if (isDigital(draft)) { draft.shelfId = null; draft.fach = null; delete draft.anchor; }
+    draft.genre = canonGenre(draft.genre);
     const i = S.books.findIndex(b => b.id === draft.id);
     if (i >= 0) S.books[i] = draft; else S.books.push(draft);
     await saveBook(draft);
@@ -1616,7 +1643,7 @@ async function importBookList(text) {
     const b = newBook();
     Object.assign(b, {
       isbn: normalizeIsbn(r.isbn) || '', title: r.title || '', authors: r.authors || '', series: r.series || '',
-      seriesNo: +r.seriesNo || 0, genre: r.genre || '', pages: +r.pages || 0, read: !!r.read, rating: 0, review: '', readDate: '', lent: null, notes: r.notes || '',
+      seriesNo: +r.seriesNo || 0, genre: canonGenre(r.genre || ''), pages: +r.pages || 0, read: !!r.read, rating: 0, review: '', readDate: '', lent: null, notes: r.notes || '',
       audio: !!r.audio, ebook: !!r.ebook, flat: !!r.flat, print: r.print !== false, reader: r.reader || '',
     });
     if (r.display) b.display = r.display;
@@ -1984,7 +2011,7 @@ function statsCard() {
   const max = Math.max(...years.map(([, e]) => e.n));
   const rated = read.filter(b => b.rating);
   const avg = rated.length ? rated.reduce((s, b) => s + b.rating, 0) / rated.length : 0;
-  const gc = new Map(); read.forEach(b => { const g = b.genre || 'Sonstiges'; gc.set(g, (gc.get(g) || 0) + 1); });
+  const gc = new Map(); read.forEach(b => { const g = canonGenre(b.genre) || 'Sonstiges'; gc.set(g, (gc.get(g) || 0) + 1); });
   const topG = [...gc.entries()].sort((a, b) => b[1] - a[1])[0];
   const best = [...rated].sort((a, b) => b.rating - a.rating).slice(0, 3);
   card.append(
@@ -1999,30 +2026,149 @@ function statsCard() {
   return card;
 }
 
-// Serien: vorhandene Bände, fehlende (Lücken bis zum höchsten Band) -> Wunschzettel
+
+// Genres verwalten: umbenennen, zusammenlegen, entfernen
+function genreCard() {
+  const e = genreSpellings();
+  const n = [...e.values()].reduce((a, m) => a + [...m.values()].reduce((x, y) => x + y, 0), 0);
+  return h('div', { class: 'card' }, h('h3', {}, '🏷️ Genres'),
+    h('div', { class: 'muted small' }, `${e.size} Genres an ${n} Büchern. Umbenennen, zusammenlegen oder entfernen wirkt auf alle Bücher dieses Profils.`),
+    h('button', { class: 'btn', onclick: openGenres }, 'Genres verwalten'));
+}
+
+function openGenres() {
+  const body = h('div', { class: 'col' });
+  const s = sheet({ title: 'Genres', body });
+  const draw = () => {
+    const list = [...genreSpellings().values()].map(m => ({ name: [...m.entries()].sort((a, b) => b[1] - a[1])[0][0], n: [...m.values()].reduce((a, b) => a + b, 0) })).sort((a, b) => cmpDe(a.name, b.name));
+    const none = S.books.filter(b => !b.genre).length;
+    setChildren(body,
+      h('div', { class: 'hint' }, 'Tippe ein Genre an, um es umzubenennen. Gibst du den Namen eines anderen Genres ein, werden beide zusammengelegt. Leer lassen entfernt das Genre.'),
+      list.length ? list.map(g => h('button', { class: 'brow', onclick: () => renameGenre(g.name, draw) }, h('div', { class: 'brow-t' }, h('div', { class: 'brow-title' }, g.name), h('div', { class: 'small muted' }, g.n + (g.n === 1 ? ' Buch' : ' Bücher'))))) : h('div', { class: 'hint' }, 'Noch keine Genres vergeben.'),
+      none ? h('div', { class: 'muted small' }, `${none} Bücher ohne Genre.`) : null);
+  };
+  draw();
+}
+
+function renameGenre(name, done) {
+  const k = gKey(name);
+  const inp = h('input', { class: 'in', value: name, placeholder: 'Neuer Name', list: 'gm-list' });
+  const others = [...genreSpellings().values()].map(m => [...m.keys()][0]).filter(x => gKey(x) !== k);
+  const body = h('div', { class: 'col' }, h('div', { class: 'muted small' }, `„${name}“ → neuer Name:`), inp, h('datalist', { id: 'gm-list' }, others.map(g => h('option', { value: g }))));
+  sheet({ title: 'Genre ändern', body, actions: [
+    { label: 'Abbrechen', onclick: c => c(true) },
+    { label: 'Speichern', kind: 'primary', onclick: async c => {
+      const nn = canonGenreFor(inp.value, k);
+      const hit = S.books.filter(b => gKey(b.genre) === k);
+      if (!hit.length) { c(); return; }
+      const target = gKey(nn);
+      if (target === k && nn === name) { c(); return; }
+      const merge = nn && target !== k && S.books.some(b => gKey(b.genre) === target);
+      if (!nn && !(await confirmDlg(`Genre „${name}“ bei ${hit.length} Büchern entfernen?`, 'Entfernen', true))) return;
+      hit.forEach(b => { b.genre = nn; });
+      await db.putMany('books', hit);
+      S.settings.genreOrder = [...new Set((S.settings.genreOrder || []).map(g => gKey(g) === k ? nn : g).filter(g => g !== ''))];
+      await saveSettings();
+      c(); done(); render();
+      toast(merge ? `${hit.length} Bücher mit „${nn}“ zusammengelegt.` : `${hit.length} Bücher geändert.`);
+    } },
+  ] });
+}
+// Neuer Name: gibt es das Genre schon (andere Schreibweise), wird dessen Schreibweise übernommen
+function canonGenreFor(v, excludeKey) {
+  const g = String(v || '').trim().replace(/\s+/g, ' ');
+  if (!g) return '';
+  const k = gKey(g);
+  if (k === excludeKey) return g;
+  const e = genreSpellings().get(k);
+  return e ? [...e.entries()].sort((a, b) => b[1] - a[1])[0][0] : (GENRE_HINTS.find(x => gKey(x) === k) || g);
+}
+
+// Platzhalter-Einträge ("Titel unleserlich", "Unbekannt" …) zum Nachbessern oder Löschen
+const isPlaceholder = b => /unleserlich|unbekannt|platzhalter|\?\?/i.test(b.title || '') || !(b.title || '').trim();
+function openPlaceholders() {
+  const body = h('div', { class: 'col' });
+  const s = sheet({ title: 'Platzhalter-Einträge', body });
+  const draw = () => {
+    const list = S.books.filter(isPlaceholder);
+    setChildren(body,
+      h('div', { class: 'hint' }, 'Bücher, deren Titel „unleserlich“, „unbekannt“ o. ä. enthält oder leer ist. Öffnen, um Titel/ISBN nachzutragen, oder löschen.'),
+      list.length ? list.map(b => h('div', { class: 'row wrap' },
+        h('div', { style: { flex: '1' } }, h('b', {}, b.title || '(ohne Titel)'), h('div', { class: 'small muted' }, [b.authors, locationLabel(b)].filter(Boolean).join(' · '))),
+        h('button', { class: 'btn small', onclick: () => { s.close(); openBook(b.id); } }, 'Öffnen'),
+        h('button', { class: 'btn small danger', onclick: async () => {
+          if (!(await confirmDlg(`„${b.title || 'Eintrag'}“ löschen?`, 'Löschen', true))) return;
+          S.books = S.books.filter(x => x.id !== b.id); await db.del('books', b.id); await removeAllPhotos(b.id); draw(); render();
+        } }, 'Löschen'))) : h('div', { class: 'hint' }, 'Keine Platzhalter gefunden. 👍'));
+  };
+  draw();
+}
+
+// Serien: vorhandene Bände, fehlende (Lücken bis zum höchsten Band), Online-Suche + Shop-Links, Bücher ohne Bandnummer
 function seriesCard() {
   const card = h('div', { class: 'card' }, h('h3', {}, '📚 Serien'));
-  const map = new Map();
-  S.books.filter(b => b.series && b.seriesNo > 0).forEach(b => {
-    const k = b.series.trim().toLowerCase();
+  const map = new Map(), noNo = [];
+  S.books.filter(b => b.series && b.series.trim()).forEach(b => {
+    if (!(b.seriesNo > 0)) { noNo.push(b); return; }
+    const k = spellKey(b.series);
     const e = map.get(k) || { name: b.series.trim(), nums: new Set(), authors: b.authors };
     e.nums.add(b.seriesNo); map.set(k, e);
   });
   const rows = [...map.values()].sort((a, b) => cmpDe(a.name, b.name));
-  if (!rows.length) { card.append(h('div', { class: 'muted small' }, 'Bücher mit Reihe und Band-Nummer erscheinen hier – mit den fehlenden Bänden.')); return card; }
+  if (!rows.length && !noNo.length) { card.append(h('div', { class: 'muted small' }, 'Bücher mit Reihe und Band-Nummer erscheinen hier – mit den fehlenden Bänden.')); return card; }
+  const addWish = async (t, a, isbn, cover, btn) => {
+    if (S.wishes.some(w => w.title === t || (isbn && normalizeIsbn(w.isbn) === normalizeIsbn(isbn)))) { toast('Steht schon auf dem Wunschzettel.'); return; }
+    S.wishes.unshift({ ...newWish(), title: t, authors: a || '', isbn: isbn || '', coverUrl: cover || '' }); await saveWishes();
+    toast(`„${t}“ → Wunschzettel`); if (btn) { btn.disabled = true; btn.textContent = '✓'; }
+  };
+  const shopRow = (q) => {
+    const e = encodeURIComponent(q);
+    return h('div', { class: 'row wrap' }, [['Thalia', 'https://www.thalia.de/suche?sq=' + e], ['AbeBooks', 'https://www.abebooks.de/servlet/SearchResults?tn=' + e], ['Amazon', 'https://www.amazon.de/s?i=stripbooks&k=' + e], ['Goodreads', 'https://www.goodreads.com/search?q=' + e]]
+      .map(([t, u]) => h('a', { class: 'btn small', href: u, target: '_blank', rel: 'noopener' }, t)));
+  };
   for (const e of rows) {
     const nums = [...e.nums].sort((a, b) => a - b), top = nums.at(-1);
     const missing = []; for (let i = 1; i <= top; i++) if (!e.nums.has(i)) missing.push(i);
-    card.append(h('div', { class: 'serie' },
+    const res = h('div', { class: 'col' });
+    const ownedIsbn = new Set(S.books.map(b => normalizeIsbn(b.isbn)).filter(Boolean));
+    const search = async ev => {
+      ev.target.disabled = true; res.replaceChildren(h('div', { class: 'muted small' }, `Suche „${e.name}“ (Deutsch) …`));
+      const list = await searchSeries(e.name, e.authors);
+      ev.target.disabled = false;
+      const lines = [];
+      for (const n of missing) {
+        const k = list.find(x => x.no === n);
+        lines.push(h('div', { class: 'col' },
+          h('div', { class: 'row wrap' }, h('div', { style: { flex: '1' } }, h('b', {}, `Band ${n}`), h('div', { class: 'small muted' }, k ? `${k.title} · ISBN ${k.isbn}` : 'online nicht eindeutig gefunden')),
+            h('button', { class: 'btn small', onclick: ev2 => addWish(k ? k.title : `${e.name} – Band ${n}`, k?.authors || e.authors, k?.isbn, k?.coverUrl, ev2.target) }, '+ Wunsch')),
+          k ? h('div', { class: 'row wrap' }, shopLinks(k.isbn)) : shopRow(`${e.name} Band ${n}`)));
+      }
+      const more = list.filter(x => !ownedIsbn.has(x.isbn) && !(x.no && e.nums.has(x.no)) && !(x.no && missing.includes(x.no)));
+      if (more.length) {
+        lines.push(h('div', { class: 'muted small' }, top ? `Weitere Titel (ab Band ${top + 1} oder ohne erkennbare Bandnummer):` : 'Weitere Titel:'));
+        more.forEach(k => lines.push(h('div', { class: 'col' },
+          h('div', { class: 'row wrap' }, h('div', { style: { flex: '1' } }, h('b', {}, k.title), h('div', { class: 'small muted' }, [k.no ? 'Band ' + k.no : '', 'ISBN ' + k.isbn].filter(Boolean).join(' · '))),
+            h('button', { class: 'btn small', onclick: ev2 => addWish(k.title, k.authors, k.isbn, k.coverUrl, ev2.target) }, '+ Wunsch')),
+          h('div', { class: 'row wrap' }, shopLinks(k.isbn)))));
+      }
+      if (!lines.length) lines.push(h('div', { class: 'hint' }, 'Nichts gefunden (offline, nicht gelistet oder keine Lücke). Shop-Suche:'), shopRow(e.name));
+      else lines.push(h('div', { class: 'muted small' }, `${list.length} Treffer bei Google Books. Die Suche ist unvollständig – Treffer bitte prüfen.`));
+      res.replaceChildren(...lines);
+    };
+    card.append(h('div', { class: 'serie col' },
       h('div', {}, h('b', {}, e.name), h('span', { class: 'muted small' }, ` · Band ${nums.join(', ')}`)),
-      missing.length
-        ? h('div', { class: 'row wrap' }, h('span', { class: 'small lent-t' }, 'Fehlt: ' + missing.join(', ')),
-          missing.map(n => h('button', { class: 'btn small', onclick: async ev => {
-            const t = `${e.name} – Band ${n}`;
-            if (S.wishes.some(w => w.title === t)) { toast('Steht schon auf dem Wunschzettel.'); return; }
-            S.wishes.unshift({ ...newWish(), title: t, authors: e.authors || '' }); await saveWishes(); toast(`„${t}“ → Wunschzettel`); ev.target.disabled = true;
-          } }, '+ ' + n)))
-        : h('div', { class: 'small muted' }, 'Keine Lücken bis Band ' + top + '. Weitere Bände kennt die App nicht.')));
+      missing.length ? h('div', { class: 'small lent-t' }, 'Fehlt: ' + missing.join(', ')) : h('div', { class: 'small muted' }, 'Keine Lücken bis Band ' + top + '. Weitere Bände kennt die App nicht – „Online suchen“ prüft das.'),
+      h('div', { class: 'row wrap' }, h('button', { class: 'btn small', onclick: search }, missing.length ? '🔎 Fehlende Bände suchen' : '🔎 Weitere Bände suchen'),
+        missing.map(n => h('button', { class: 'btn small', onclick: ev => addWish(`${e.name} – Band ${n}`, e.authors, '', '', ev.target) }, '+ ' + n))),
+      res));
+  }
+  if (noNo.length) {
+    const names = [...new Map(noNo.map(b => [spellKey(b.series), b.series.trim()])).values()].sort(cmpDe);
+    card.append(h('div', { class: 'serie col' },
+      h('div', { class: 'small lent-t' }, `${noNo.length} Bücher mit Reihe, aber ohne Bandnummer (Lücken können hier nicht erkannt werden):`),
+      noNo.sort((a, b) => cmpDe(a.series, b.series) || cmpDe(a.title, b.title)).map(b => h('button', { class: 'brow', onclick: () => openBook(b.id) },
+        h('div', { class: 'brow-t' }, h('div', { class: 'brow-title' }, b.title), h('div', { class: 'small muted' }, b.series)))),
+      names.length ? h('div', { class: 'muted small' }, 'Antippen, Bandnummer eintragen.') : null));
   }
   return card;
 }
@@ -2143,9 +2289,9 @@ function viewMore() {
     imp2.value = '';
   });
   root.append(
-    profileCard(), statsCard(), formatsCard(), seriesCard(), dataCard(),
+    profileCard(), statsCard(), formatsCard(), seriesCard(), genreCard(), dataCard(),
     h('div', { class: 'card' }, h('h3', {}, '📐 Maße automatisch'), h('div', { class: 'muted small' }, 'Holt bei Büchern mit ISBN den Verlag und die echten Maße bzw. den Einband (Taschenbuch, Hardcover …) aus dem Internet. Was nicht gefunden wird, behält das Standardmaß des Formats; eigene Anpassungen bleiben unverändert.'), h('button', { class: 'btn', onclick: autoDimsAll }, 'Fehlende Maße ergänzen')),
-    h('div', { class: 'card' }, h('h3', {}, '🧹 Doppelte Bücher'), h('div', { class: 'muted small' }, 'Findet Bücher, die mehrfach angelegt sind (gleiche ISBN oder gleicher Titel und Autor:in), und führt sie zusammen.'), h('button', { class: 'btn', onclick: openDuplicates }, 'Doppelte suchen')),
+    h('div', { class: 'card' }, h('h3', {}, '🧹 Doppelte Bücher'), h('div', { class: 'muted small' }, 'Findet Bücher, die mehrfach angelegt sind (gleiche ISBN oder gleicher Titel und Autor:in), und führt sie zusammen.'), h('div', { class: 'row wrap' }, h('button', { class: 'btn', onclick: openDuplicates }, 'Doppelte suchen'), h('button', { class: 'btn', onclick: openPlaceholders }, 'Platzhalter prüfen'))),
     h('div', { class: 'card' },
       h('h3', {}, 'Bücherliste importieren'),
       h('p', { class: 'muted small' }, 'Fügt Bücher aus einer Listen-Datei (.json) hinzu, ohne vorhandene Daten zu ersetzen. Fehlende ISBNs, Seitenzahlen und Cover werden online gesucht (Internet nötig). Die Bücher landen auf dem Stapel.'),
@@ -2215,6 +2361,7 @@ async function init() {
   } catch { /* ohne Intro weiter */ }
   const [books, shelves, photos, meta, wmeta] = await Promise.all([db.all('books'), db.all('shelves'), db.all('photos'), db.get('meta', 'settings'), db.get('meta', 'wishes')]);
   S.books = books;
+  try { await normalizeGenres(); } catch { /* Schreibweisen bleiben wie sie sind */ }
   S.wishes = wmeta?.value || [];
   S.shelves = shelves.sort((a, b) => (a.pos || 0) - (b.pos || 0));
   photos.forEach(p => S.photos.set(p.key, p.blob));
@@ -2237,5 +2384,5 @@ async function init() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
-window.BR = { importBookList, S, render, newBook, saveBook, placeBook, setPhoto, buildBackupBlob, importBackupText, applyPlacements, autoSort, openBook, openAutoSort, openAddMenu, PRESETS, newShelfFrom, saveShelf };
+window.BR = { openGenres, normalizeGenres, canonGenre, openPlaceholders, isPlaceholder, seriesCard, importBookList, S, render, newBook, saveBook, placeBook, setPhoto, buildBackupBlob, importBackupText, applyPlacements, autoSort, openBook, openAutoSort, openAddMenu, PRESETS, newShelfFrom, saveShelf };
 init();
