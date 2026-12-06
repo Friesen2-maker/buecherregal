@@ -65,6 +65,10 @@ export async function setMetaIn(name, key, value) {
     await new Promise((res, rej) => { const t = d.transaction('meta', 'readwrite'); t.objectStore('meta').put({ key, value }); t.oncomplete = () => res(); t.onerror = () => rej(t.error); });
   } finally { d.close(); }
 }
+export async function getFrom(name, store, key) {
+  const d = await openNamed(name);
+  try { return await new Promise((res, rej) => { const r = d.transaction(store, 'readonly').objectStore(store).get(key); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); } finally { d.close(); }
+}
 export async function photosOfBooks(ids) {
   const set = new Set(ids);
   const all = await tx('photos', 'readonly', s => s.getAll());

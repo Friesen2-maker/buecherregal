@@ -1,7 +1,7 @@
 // Bücherregal – Hauptprogramm: Zustand, Ansichten, Buch-Dialog, Regal-Editor, Sortierung, Backup
 import { VERSION } from './version.js';
 import { h, setChildren, uid, clamp, fmtCm, num, normalizeIsbn, thaliaUrl, amazonUrl, amazonReviewsUrl, avgColor, blobToDataURL, dataURLToBlob, byOrder } from './util.js';
-import { db, putBookInto, photosOfBooks, readProfileDb, writeProfileDb, setMetaIn } from './db.js';
+import { db, putBookInto, photosOfBooks, getFrom, readProfileDb, writeProfileDb, setMetaIn } from './db.js';
 import { toast, toastKeep, sheet, confirmDlg } from './ui.js';
 import { lookupIsbn, isbn13to10, fetchCoverBlob, searchBook, searchAuthor, searchEditions, searchSeries, bestCover, coverChoices, setNetGuard } from './meta.js';
 import { scanBarcode, scannerSupported } from './scan.js';
@@ -442,10 +442,12 @@ function viewRegal() {
   {
     const placed = physBooks().length - stackBooks().length;
     const read = S.books.filter(b => b.read).length;
+    const awayOwn = ownBooks().filter(b => !isDigital(b) && isAway(b));
+    const awayNames = [...new Set(awayOwn.map(b => b.lent.to))];
     const nDig = S.books.filter(isDigital).length;
     const nKept = S.books.filter(b => b.keptFor).length;
     root.append(h('div', { class: 'stats' },
-      h('span', {}, h('b', {}, physBooks().length), ' Bücher gesamt'),
+      h('span', {}, h('b', {}, physBooks().length + awayOwn.length), ' Bücher gesamt' + (awayOwn.length ? ` (davon ${awayOwn.length} bei ${awayNames.length === 1 ? awayNames[0] : 'anderen'})` : '')),
       nDig ? h('span', {}, h('b', {}, nDig), ' nur digital') : null,
       nKept ? h('span', {}, h('b', {}, nKept), ' aufbewahrt für andere') : null,
       h('span', {}, h('b', {}, placed), ' im Regal'),
@@ -1002,6 +1004,14 @@ async function giveToProfile(ids) {
     const c = structuredClone(b);
     c.shelfId = null; c.fach = null; c.order = 0; delete c.anchor; c.lent = null;
     c.keptFor = back ? '' : (b.keptFor || me.name);
+    if (back && b.read) { // gelesenes Buch geht zurück: bleibt in der Lesestatistik („Außerdem gelesen“)
+      (S.settings.readLog ||= []).push({ id: uid(), bookId: b.id, title: b.title, authors: firstAuthor(b), date: b.readDate || '' });
+      await saveSettings();
+    }
+    if (back) { // Rückgabe: Lesestand, Bewertung und Rezension des Besitzers bleiben, wie sie bei ihm sind
+      try { const ex = await getFrom(target.db, 'books', b.id); if (ex) Object.assign(c, { read: ex.read, readDate: ex.readDate, rating: ex.rating, review: ex.review }); } catch { /* Kopie bleibt */ }
+    }
+    if (!back) { c.read = false; c.readDate = ''; c.kr = true; } // Lesestand des Besitzers gilt nicht für die Aufbewahrungs-Kopie
     await putBookInto(target.db, c, photos.filter(p => p.bookId === b.id));
     if (b.keptFor) {
       S.books = S.books.filter(x => x.id !== b.id);
@@ -2102,6 +2112,42 @@ async function importBackupText(text) {
   render();
 }
 
+// Lesejournal: Bücher, die ich gelesen habe, die aber nicht (mehr) im Bestand sind (geliehen, zurückgegeben, von Hand eingetragen)
+function journalBlock() {
+  const log = [...(S.settings.readLog || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '') || cmpDe(a.title, b.title));
+  const total = S.books.filter(b => b.read).length + log.length;
+  const fmt = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('de-DE') : 'Datum unbekannt';
+  return h('div', { class: 'col', style: { marginTop: '10px' } },
+    h('h3', {}, '📖 Außerdem gelesen'),
+    h('div', { class: 'muted small' }, `Bücher, die nicht (mehr) bei dir stehen – z. B. geliehen oder zurückgegeben. Jemals gelesen insgesamt: ${total} (Bestand + diese Liste).`),
+    log.map(e => h('div', { class: 'row wrap' },
+      h('div', { style: { flex: '1' } }, h('b', {}, e.title), h('div', { class: 'small muted' }, [e.authors, fmt(e.date)].filter(Boolean).join(' · '))),
+      h('button', { class: 'btn small', onclick: () => journalSheet(e) }, '✎'),
+      h('button', { class: 'btn small danger', 'aria-label': 'Eintrag löschen', onclick: async () => {
+        if (!(await confirmDlg(`„${e.title}“ aus der Liste entfernen?`, 'Entfernen', true))) return;
+        S.settings.readLog = (S.settings.readLog || []).filter(x => x.id !== e.id); await saveSettings(); render();
+      } }, '🗑'))),
+    h('button', { class: 'btn', onclick: () => journalSheet(null) }, '+ Gelesenes Buch eintragen'));
+}
+function journalSheet(entry) {
+  const d = { title: entry?.title || '', authors: entry?.authors || '', date: entry ? entry.date || '' : todayIso() };
+  const body = h('div', { class: 'col' },
+    h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Titel'), h('input', { class: 'in', value: d.title, placeholder: 'Titel', oninput: e => { d.title = e.target.value; } })),
+    h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Autor:in (optional)'), h('input', { class: 'in', value: d.authors, oninput: e => { d.authors = e.target.value; } })),
+    h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Fertig gelesen am'), h('input', { class: 'in', type: 'date', value: d.date, onchange: e => { d.date = e.target.value; } })));
+  sheet({ title: entry ? 'Eintrag ändern' : 'Gelesenes Buch eintragen', body, actions: [
+    { label: 'Abbrechen', onclick: c => c(true) },
+    { label: 'Speichern', kind: 'primary', onclick: async c => {
+      const title = d.title.trim();
+      if (!title) { toast('Bitte einen Titel eintragen.'); return; }
+      const log = S.settings.readLog || (S.settings.readLog = []);
+      if (entry) Object.assign(log.find(x => x.id === entry.id) || {}, { title, authors: d.authors.trim(), date: d.date });
+      else log.push({ id: uid(), title, authors: d.authors.trim(), date: d.date });
+      await saveSettings(); c(); render();
+    } },
+  ] });
+}
+
 // Jahresstatistik: gelesen pro Jahr, Seiten, Durchschnitt, Lieblinge
 function statsCard() {
   const read = S.books.filter(b => b.read);
@@ -2115,7 +2161,7 @@ function statsCard() {
         h('input', { class: 'in', type: 'number', min: 0, max: 999, value: goal || '', placeholder: 'z. B. 24', onchange: async e => { S.settings.goal = Math.max(0, Math.round(num(e.target.value, 0))); await saveSettings(); render(); } }))),
       ...(goal ? [h('div', { class: 'ybar' }, h('span', { class: 'bar' }, h('i', { style: { width: Math.min(100, done / goal * 100) + '%' } })), h('span', { class: 'small' }, `${done} / ${goal}${done >= goal ? ' 🎉' : ''}`))] : []));
   }
-  if (!read.length) { card.append(h('div', { class: 'muted small' }, 'Sobald Bücher als „Gelesen“ markiert sind, erscheint hier deine Statistik.')); return card; }
+  if (!read.length) { card.append(h('div', { class: 'muted small' }, 'Sobald Bücher als „Gelesen“ markiert sind, erscheint hier deine Statistik.'), journalBlock()); return card; }
   const byYear = new Map();
   for (const b of read) {
     const y = b.readDate ? b.readDate.slice(0, 4) : 'ohne Datum';
@@ -2137,7 +2183,8 @@ function statsCard() {
       h('span', { class: 'small' }, `${e.n} · ${e.pages.toLocaleString('de-DE')} S.`))),
     rated.length ? h('div', { class: 'small' }, `Ø Bewertung: ${avg.toFixed(1).replace('.', ',')} ★ (${rated.length} bewertet)`) : null,
     topG ? h('div', { class: 'small' }, `Meistgelesenes Genre: ${topG[0]} (${topG[1]})`) : null,
-    best.length ? h('div', { class: 'small' }, 'Beste: ' + best.map(b => `${b.title} ${stars(b.rating)}`).join(' · ')) : null);
+    best.length ? h('div', { class: 'small' }, 'Beste: ' + best.map(b => `${b.title} ${stars(b.rating)}`).join(' · ')) : null,
+    journalBlock());
   return card;
 }
 
@@ -2486,6 +2533,10 @@ async function init() {
   } catch { /* ohne Intro weiter */ }
   const [books, shelves, photos, meta, wmeta] = await Promise.all([db.all('books'), db.all('shelves'), db.all('photos'), db.get('meta', 'settings'), db.get('meta', 'wishes')]);
   S.books = books;
+  try { // einmalig: bei aufbewahrten Büchern den vom Besitzer mitgelieferten Lesestand zurücksetzen (zählt sonst als eigenes Gelesen)
+    const fix = S.books.filter(b => b.keptFor && !b.kr);
+    if (fix.length) { fix.forEach(b => { b.read = false; b.readDate = ''; b.kr = true; }); await db.putMany('books', fix); }
+  } catch { /* egal */ }
   try { await normalizeGenres(); } catch { /* Schreibweisen bleiben wie sie sind */ }
   S.wishes = wmeta?.value || [];
   S.shelves = shelves.sort((a, b) => (a.pos || 0) - (b.pos || 0));

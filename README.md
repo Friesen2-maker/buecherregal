@@ -177,3 +177,15 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 
 ## v1.25.1
 - Regal-Beschriftung auf dem Handy (Bildschirm ≤ 700 px): Name und Zähler („36 Bücher, 0 gelesen“) stehen jetzt in zwei Zeilen hochkant links neben jedem Regal (Handy zum Lesen drehen), damit sich die Beschriftungen nebeneinanderstehender Regale nicht mehr überlappen. Am PC/breit bleibt die Zeile über dem Regal.
+
+## v1.25.2
+- Zähler: „Bücher gesamt“ zählt jetzt auch Bücher, die dauerhaft bei einem anderen Profil stehen, mit dem Zusatz „(davon N bei <Name>)“. „Gelesen“ (Regal-Kopfzeile, Lesestatistik, Leseziel) zählt diese Bücher weiter mit; es ändert sich erst, wenn das Buch gelöscht wird. Nur zur Aufbewahrung erhaltene Bücher anderer Profile („aufbewahrt für andere“) zählen nicht mehr als eigene gelesene Bücher. „Im Regal“ und „auf dem Stapel“ gelten weiter nur für Bücher, die hier stehen.
+
+## v1.25.3
+- Aufbewahrte Bücher (gehören einem anderen Profil): Markierst du sie hier als gelesen, zählen sie in deiner Gelesen-Zahl, Lesestatistik und im Leseziel mit. Damit der Lesestand des Besitzers nicht fälschlich mitzählt, wird er beim Übergeben nicht mehr in die Aufbewahrungs-Kopie übernommen; bei bereits aufbewahrten Büchern wird er einmalig beim Start zurückgesetzt (gelesen/„Gelesen am“ der Kopie, nicht der Original-Eintrag beim Besitzer).
+
+## v1.25.4
+- Rückgabe aufbewahrter Bücher: Beim Zurückgeben an den Besitzer bleiben dessen Lesestand, „Gelesen am“, Bewertung und Rezension erhalten (die Kopie überschreibt sie nicht mehr). Im Aufbewahrer-Profil verschwindet das Buch und zählt dort nicht mehr. (Ohne diese Korrektur hätte v1.25.3 beim Zurückgeben „gelesen“ beim Besitzer gelöscht.)
+
+## v1.26.0
+- **Lesejournal „📖 Außerdem gelesen“** (Mehr → Lesestatistik): Liste gelesener Bücher, die nicht (mehr) im Bestand sind – nur Titel, optional Autor:in, und „Fertig gelesen am“. Einträge von Hand mit „+ Gelesenes Buch eintragen“ (z. B. geliehene Bücher), änderbar (✎) und löschbar (🗑). Gibst du ein aufbewahrtes Buch zurück, das du als gelesen markiert hattest, trägt die App es automatisch ein (mit „Gelesen am“, falls gesetzt). Angezeigt wird auch „Jemals gelesen insgesamt“ (gelesene Bücher im Bestand + Liste). Die bisherigen Zahlen, Jahresbalken und das Leseziel zählen nur den Bestand. Die Liste liegt in den Profil-Einstellungen und ist im Backup enthalten.
