@@ -1,7 +1,7 @@
 // Bücherregal – Hauptprogramm: Zustand, Ansichten, Buch-Dialog, Regal-Editor, Sortierung, Backup
 import { VERSION } from './version.js';
 import { h, setChildren, uid, clamp, fmtCm, num, normalizeIsbn, thaliaUrl, amazonUrl, amazonReviewsUrl, avgColor, blobToDataURL, dataURLToBlob, byOrder } from './util.js';
-import { db, putBookInto, photosOfBooks } from './db.js';
+import { db, putBookInto, photosOfBooks, readProfileDb, writeProfileDb, setMetaIn } from './db.js';
 import { toast, toastKeep, sheet, confirmDlg } from './ui.js';
 import { lookupIsbn, isbn13to10, fetchCoverBlob, searchBook, searchAuthor, searchEditions, searchSeries, bestCover, coverChoices, setNetGuard } from './meta.js';
 import { scanBarcode, scannerSupported } from './scan.js';
@@ -1356,6 +1356,11 @@ function openBuilder() {
   });
 }
 
+// Eigene Regal-Vorlagen: liegen im Browser-Speicher (localStorage) und gelten daher für alle Profile auf diesem Handy. Nicht im Backup enthalten.
+const TPL_KEY = 'br_shelf_tpl';
+const loadTpls = () => { try { const l = JSON.parse(localStorage.getItem(TPL_KEY)); return Array.isArray(l) ? l : []; } catch { return []; } };
+const saveTpls = l => { try { localStorage.setItem(TPL_KEY, JSON.stringify(l)); return true; } catch { return false; } };
+
 function openPresetMenu() {
   const s = sheet({
     title: 'Regal hinzufügen',
@@ -1369,6 +1374,13 @@ function openPresetMenu() {
         s.close(); shelfSheet(newShelfFrom(r.preset), true, r.note);
       } }, 'Regal aus Link erstellen'),
       h('button', { class: 'btn big', onclick: () => { s.close(); openBuilder(); } }, '🔧 Regal-Baukasten (Höhe, Breite, Tiefe, Reihen, Spalten)'),
+      loadTpls().length ? h('h3', {}, 'Meine Vorlagen (alle Profile)') : null,
+      loadTpls().map((t, i) => h('div', { class: 'row' },
+        h('button', { class: 'btn big grow', onclick: () => { s.close(); shelfSheet({ ...newShelfFrom(t), name: t.name, ...(t.depth ? { depth: t.depth } : {}) }, true, 'Eigene Vorlage – Maße bitte kurz prüfen.'); } }, t.name),
+        h('button', { class: 'btn small danger', 'aria-label': 'Vorlage löschen', onclick: async () => {
+          if (!(await confirmDlg(`Vorlage „${t.name}“ löschen? Bereits angelegte Regale bleiben.`, 'Löschen', true))) return;
+          const l = loadTpls(); l.splice(i, 1); saveTpls(l); s.close(); openPresetMenu();
+        } }, '🗑'))),
       h('h3', {}, 'Vorlagen'),
       PRESETS.map(p => h('button', { class: 'btn big', onclick: () => { s.close(); shelfSheet(newShelfFrom(p), true, p.note); } }, p.name))),
   });
@@ -1474,6 +1486,21 @@ function shelfSheet(draft, isNew, note = '') {
         c(); render();
       },
     }]),
+    {
+      label: 'Als Vorlage', onclick: () => {
+        const name = (draft.name || '').trim() || 'Regal';
+        const cn = cols();
+        const faecher = draft.faecher.map((f, i) => {
+          const r = Math.floor(i / cn), c = i % cn, o = { ...f };
+          o.w = clamp(draft.colW.slice(c, c + (f.cs || 1)).reduce((a, b) => a + b, 0) || f.w, 5, 300);
+          o.h = clamp(draft.rowH.slice(r, r + (f.rs || 1)).reduce((a, b) => a + b, 0) || f.h, 5, 100);
+          return o;
+        });
+        const l = loadTpls().filter(t => t.name.toLowerCase() !== name.toLowerCase());
+        l.push({ name, theme: draft.theme, cols: draft.cols, faecher, ...(draft.depth ? { depth: draft.depth } : {}) });
+        toast(saveTpls(l) ? `Vorlage „${name}“ gespeichert – in allen Profilen unter „Regal hinzufügen“.` : 'Vorlage konnte nicht gespeichert werden.', 4000);
+      },
+    },
     {
       label: 'Speichern', kind: 'primary', onclick: async c => {
         draft.name = (draft.name || '').trim() || 'Regal';
@@ -1933,7 +1960,7 @@ function viewWish() {
 // ---------------------------------------------------------------- Backup / Mehr
 async function buildBackupBlob() {
   const photos = await db.all('photos');
-  const parts = [`{"version":1,"app":"buecherregal","exportedAt":${Date.now()},"settings":${JSON.stringify(S.settings)},"shelves":${JSON.stringify(S.shelves)},"books":${JSON.stringify(S.books)},"wishes":${JSON.stringify(S.wishes)},"photos":[`];
+  const parts = [`{"version":1,"app":"buecherregal","exportedAt":${Date.now()},"settings":${JSON.stringify(S.settings)},"templates":${JSON.stringify(loadTpls())},"shelves":${JSON.stringify(S.shelves)},"books":${JSON.stringify(S.books)},"wishes":${JSON.stringify(S.wishes)},"photos":[`];
   let first = true;
   for (const p of photos) {
     const data = await blobToDataURL(p.blob);
@@ -1944,9 +1971,50 @@ async function buildBackupBlob() {
   return new Blob(parts, { type: 'application/json' });
 }
 
+// Backup mit allen Profilen (Format 2): Profilname, Regale, Bücher, Fotos, Wunschzettel, Einstellungen + eigene Regal-Vorlagen
+async function buildBackupBlobAll() {
+  const parts = [`{"version":2,"app":"buecherregal","exportedAt":${Date.now()},"templates":${JSON.stringify(loadTpls())},"profiles":[`];
+  const list = profiles(), dbs = [];
+  for (let i = 0; i < list.length; i++) {
+    const d = await readProfileDb(list[i].db);
+    dbs.push({ db: list[i].db, settings: d.settings });
+    parts.push((i ? ',' : '') + `{"id":${JSON.stringify(list[i].id)},"name":${JSON.stringify(list[i].name)},"settings":${JSON.stringify(d.settings)},"shelves":${JSON.stringify(d.shelves)},"books":${JSON.stringify(d.books)},"wishes":${JSON.stringify(d.wishes)},"photos":[`);
+    let first = true;
+    for (const ph of d.photos) {
+      parts.push((first ? '' : ',') + JSON.stringify({ key: ph.key, bookId: ph.bookId, side: ph.side, w: ph.w, h: ph.h, data: await blobToDataURL(ph.blob) }));
+      first = false;
+    }
+    parts.push(']}');
+  }
+  parts.push(']}');
+  const blob = new Blob(parts, { type: 'application/json' });
+  blob.profileDbs = dbs;
+  return blob;
+}
+
+function askBackupScope() {
+  const list = profiles();
+  if (list.length < 2) return Promise.resolve('active');
+  return new Promise(res => {
+    let done = false; const fin = v => { if (!done) { done = true; res(v); } };
+    sheet({
+      title: 'Backup umfasst',
+      body: h('p', {}, `Es gibt ${list.length} Profile (${list.map(p => p.name).join(', ')}). Ein Backup mit allen Profilen enthält Bücher, Regale, Fotos und Wunschzettel jedes Profils sowie deine eigenen Regal-Vorlagen und lässt sich auf einem anderen Gerät in einem Schritt wiederherstellen.`),
+      actions: [
+        { label: 'Abbrechen', onclick: c => { fin(null); c(); } },
+        { label: `Nur „${activeProfile().name}“`, onclick: c => { fin('active'); c(); } },
+        { label: `Alle Profile (${list.length})`, kind: 'primary', onclick: c => { fin('all'); c(); } },
+      ],
+      onClose: () => fin(null),
+    });
+  });
+}
+
 async function exportBackup(share = false) {
+  const scope = await askBackupScope();
+  if (!scope) return;
   toast('Backup wird erstellt …');
-  const blob = await buildBackupBlob();
+  const blob = scope === 'all' ? await buildBackupBlobAll() : await buildBackupBlob();
   const d = new Date().toISOString().slice(0, 10);
   const file = new File([blob], `buecherregal-backup-${d}.json`, { type: 'application/json' });
   let shared = false;
@@ -1961,8 +2029,54 @@ async function exportBackup(share = false) {
   }
   S.settings.lastBackup = Date.now();
   await saveSettings();
+  if (scope === 'all') for (const x of blob.profileDbs || []) if (x.db !== activeProfile().db) { try { await setMetaIn(x.db, 'settings', { ...x.settings, lastBackup: Date.now() }); } catch { /* egal */ } }
   toast(shared ? 'Backup geteilt.' : 'Backup gespeichert (Ordner „Downloads“).');
   if (S.settings.view === 'more') render();
+}
+
+function mergeTpls(list) {
+  if (!Array.isArray(list) || !list.length) return;
+  const l = loadTpls();
+  for (const t of list) if (t && t.name && Array.isArray(t.faecher)) { const i = l.findIndex(x => x.name.toLowerCase() === t.name.toLowerCase()); if (i >= 0) l[i] = t; else l.push(t); }
+  saveTpls(l);
+}
+
+// Backup mit mehreren Profilen (Format 2) auswählen und wiederherstellen
+function openRestoreAll(j) {
+  const pick = j.profiles.map(p => {
+    const hit = profiles().find(x => x.id === p.id) || profiles().find(x => x.name.trim().toLowerCase() === String(p.name).trim().toLowerCase());
+    return { p, hit, on: true };
+  });
+  let tpl = Array.isArray(j.templates) && j.templates.length > 0;
+  const nTpl = (j.templates || []).length;
+  const body = h('div', { class: 'col' });
+  const draw = () => setChildren(body,
+    h('div', { class: 'hint' }, 'Gewählte Profile werden komplett ERSETZT (Bücher, Regale, Fotos, Wunschzettel). Fehlende Profile werden neu angelegt. Nicht gewählte Profile bleiben unverändert.'),
+    pick.map(x => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: x.on, onchange: e => { x.on = e.target.checked; } }),
+      h('span', {}, ` ${x.p.name} · ${x.p.books.length} Bücher, ${x.p.shelves.length} Regale – ${x.hit ? 'ersetzt vorhandenes Profil „' + x.hit.name + '“' : 'wird neu angelegt'}`))),
+    nTpl ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: tpl, onchange: e => { tpl = e.target.checked; } }), h('span', {}, ` ${nTpl} eigene Regal-Vorlagen übernehmen`)) : null);
+  draw();
+  sheet({ title: 'Backup einspielen', body, actions: [
+    { label: 'Abbrechen', onclick: c => c(true) },
+    { label: 'Wiederherstellen', kind: 'primary', onclick: async c => {
+      const sel = pick.filter(x => x.on);
+      if (!sel.length && !tpl) { toast('Nichts ausgewählt.'); return; }
+      if (sel.length && !(await confirmDlg(`${sel.length} Profil(e) ersetzen? Die bisherigen Daten dieser Profile gehen verloren.`, 'Ersetzen', true))) return;
+      try {
+        for (const x of sel) {
+          const target = x.hit || (() => { const id = addProfile(x.p.name); return profiles().find(q => q.id === id); })();
+          const photos = [];
+          for (const ph of x.p.photos || []) photos.push({ key: ph.key, bookId: ph.bookId, side: ph.side, w: ph.w, h: ph.h, blob: await dataURLToBlob(ph.data) });
+          const shelves = [...x.p.shelves].sort((a, b) => (a.pos || 0) - (b.pos || 0));
+          const settings = { ...(x.p.settings || {}), view: 'regal' };
+          if (!shelves.some(s => s.id === settings.shelfId) && settings.shelfId !== 'all') settings.shelfId = shelves[0]?.id || null;
+          await writeProfileDb(target.db, { books: x.p.books, shelves, photos, settings, wishes: Array.isArray(x.p.wishes) ? x.p.wishes : [] });
+        }
+        if (tpl) mergeTpls(j.templates);
+      } catch (e) { toast('Wiederherstellen fehlgeschlagen: ' + e.message, 5000); return; }
+      c(); toast('Wiederhergestellt – App lädt neu …', 4000); setTimeout(() => location.reload(), 900);
+    } },
+  ] });
 }
 
 async function importBackupText(text) {
@@ -1980,6 +2094,7 @@ async function importBackupText(text) {
   S.books = j.books;
   S.wishes = Array.isArray(j.wishes) ? j.wishes : [];
   await saveWishes();
+  mergeTpls(j.templates);
   S.shelves = j.shelves.sort((a, b) => (a.pos || 0) - (b.pos || 0));
   S.settings = { ...S.settings, ...(j.settings || {}), view: 'regal' };
   if (!shelfById(S.settings.shelfId) && S.settings.shelfId !== 'all') S.settings.shelfId = S.shelves[0]?.id;
@@ -2275,8 +2390,12 @@ function viewMore() {
   imp.addEventListener('change', async () => {
     const f = imp.files[0];
     if (!f) return;
-    if (!(await confirmDlg('Die Sicherung ersetzt ALLE aktuellen Daten in dieser App. Fortfahren?', 'Importieren', true))) return;
-    try { await importBackupText(await f.text()); toast('Sicherung wiederhergestellt.'); } catch (e) { toast('Import fehlgeschlagen: ' + e.message, 4500); }
+    let txt; try { txt = await f.text(); } catch (e) { toast('Datei nicht lesbar.', 4000); imp.value = ''; return; }
+    imp.value = '';
+    let jj = null; try { jj = JSON.parse(txt); } catch { /* weiter unten */ }
+    if (jj && jj.app === 'buecherregal' && jj.version === 2 && Array.isArray(jj.profiles)) { openRestoreAll(jj); return; }
+    if (!(await confirmDlg('Die Sicherung ersetzt ALLE aktuellen Daten in diesem Profil. Fortfahren?', 'Importieren', true))) return;
+    try { await importBackupText(txt); toast('Sicherung wiederhergestellt.'); } catch (e) { toast('Import fehlgeschlagen: ' + e.message, 4500); }
   });
   const imp2 = h('input', { type: 'file', accept: 'application/json,.json', style: { display: 'none' } });
   imp2.addEventListener('change', async () => {
@@ -2298,7 +2417,7 @@ function viewMore() {
       h('button', { class: 'btn', onclick: () => imp2.click() }, '⬆ Bücherliste importieren'), imp2),
     h('div', { class: 'card' },
       h('h3', {}, 'Backup'),
-      h('p', { class: 'muted small' }, 'Alle Daten liegen nur auf diesem Handy. Mach regelmäßig ein Backup und speichere die Datei zusätzlich z. B. in der Cloud oder sende sie dir selbst.'),
+      h('p', { class: 'muted small' }, 'Alle Daten liegen nur auf diesem Handy. Mach regelmäßig ein Backup und speichere die Datei zusätzlich z. B. in der Cloud oder sende sie dir selbst. Bei mehreren Profilen wählst du, ob das Backup nur das aktive oder alle Profile enthält (inkl. deiner Regal-Vorlagen). So lässt sich alles auf einem anderen Gerät in einem Schritt wiederherstellen.'),
       h('div', { class: 'muted small' }, 'Letztes Backup: ' + last),
       h('div', { class: 'row wrap' },
         h('button', { class: 'btn primary', onclick: () => exportBackup(false) }, '⬇ Backup erstellen'),

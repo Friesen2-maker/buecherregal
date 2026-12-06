@@ -167,3 +167,10 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 
 ## v1.24.2
 - Update-Sicherheit: Der Service Worker lädt neue App-Dateien jetzt am Browser-Zwischenspeicher vorbei (sonst konnten bis zu 10 Min. alte Dateien von GitHub Pages unter dem neuen Versionsnamen landen). „Update erzwingen“ wartet jetzt, bis Cache und Service Worker wirklich gelöscht sind, und holt die Dateien frisch, bevor es neu lädt.
+
+## v1.24.3
+- **Eigene Regal-Vorlagen, profilübergreifend:** Im Regal-Dialog (Regale → Bearbeiten, oder beim Anlegen) gibt es den Knopf „Als Vorlage“. Die Vorlage (Name, Farbe, Spalten, Fachmaße, Tiefe) erscheint in jedem Profil unter „+ Regal hinzufügen → Meine Vorlagen“ und lässt sich dort mit 🗑 löschen. Gleicher Name überschreibt die alte Vorlage. Die Vorlagen liegen im Browser-Speicher des Handys (nicht im Backup); ein neu angelegtes Regal ist eine Kopie, spätere Änderungen an der Vorlage ändern bestehende Regale nicht.
+
+## v1.25.0
+- **Backup mit allen Profilen:** Gibt es mehrere Profile, fragt „Backup erstellen/teilen“, ob nur das aktive oder alle Profile gesichert werden. Das Backup „Alle Profile“ (Format 2) enthält je Profil Name, Regale, Bücher mit Platzierung, Fotos, Wunschzettel und Einstellungen sowie die eigenen Regal-Vorlagen. Beim Einspielen wählst du die Profile aus; vorhandene Profile (gleiche Kennung oder gleicher Name) werden ersetzt, fehlende neu angelegt, nicht gewählte bleiben unverändert. Danach lädt die App neu. Alte Backups (nur ein Profil) lassen sich weiter einspielen und ersetzen das aktive Profil; enthalten sie Vorlagen, werden diese übernommen.
+- Nach einem Backup „Alle Profile“ gilt der Backup-Hinweis für jedes Profil als erledigt.

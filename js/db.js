@@ -34,6 +34,37 @@ export async function putBookInto(dbName, book, photoRecs) {
     });
   } finally { d.close(); }
 }
+// Ganze Profil-Datenbank lesen / ersetzen (für Backup „Alle Profile“)
+export async function readProfileDb(name) {
+  const d = await openNamed(name);
+  try {
+    const get = st => new Promise((res, rej) => { const r = d.transaction(st, 'readonly').objectStore(st).getAll(); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    const [books, shelves, photos, meta] = await Promise.all(['books', 'shelves', 'photos', 'meta'].map(get));
+    const m = k => meta.find(x => x.key === k)?.value;
+    return { books, shelves, photos, settings: m('settings') || {}, wishes: m('wishes') || [] };
+  } finally { d.close(); }
+}
+export async function writeProfileDb(name, { books, shelves, photos, settings, wishes }) {
+  const d = await openNamed(name);
+  try {
+    await new Promise((res, rej) => {
+      const t = d.transaction(['books', 'shelves', 'photos', 'meta'], 'readwrite');
+      ['books', 'shelves', 'photos'].forEach(st => t.objectStore(st).clear());
+      books.forEach(x => t.objectStore('books').put(x));
+      shelves.forEach(x => t.objectStore('shelves').put(x));
+      photos.forEach(x => t.objectStore('photos').put(x));
+      t.objectStore('meta').put({ key: 'settings', value: settings });
+      t.objectStore('meta').put({ key: 'wishes', value: wishes });
+      t.oncomplete = () => res(); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+    });
+  } finally { d.close(); }
+}
+export async function setMetaIn(name, key, value) {
+  const d = await openNamed(name);
+  try {
+    await new Promise((res, rej) => { const t = d.transaction('meta', 'readwrite'); t.objectStore('meta').put({ key, value }); t.oncomplete = () => res(); t.onerror = () => rej(t.error); });
+  } finally { d.close(); }
+}
 export async function photosOfBooks(ids) {
   const set = new Set(ids);
   const all = await tx('photos', 'readonly', s => s.getAll());
