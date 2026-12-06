@@ -130,3 +130,7 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 ## v1.22.0
 - **Fach nach Foto sortieren** („📷 Foto" im Regal-Tab): Regal und Fach wählen, Foto vom Fach auswählen (Kamera/Galerie) und die Bücher in der Reihenfolge des Fotos antippen. „Übernehmen" speichert die Reihenfolge. Das Foto wird nicht gespeichert, es gibt keine automatische Texterkennung.
 - Kopfzeile: C näher am „LYDS", „LYDS Bücherregal" bricht nicht mehr um.
+
+## v1.22.1
+- **Fehler im Listen-Import behoben:** Standen Bücher schon im Regal (z. B. nach „Auto" oder einem früheren Import) und die Liste wies ihnen ein anderes Fach zu, blieben sie am alten Platz. Jetzt werden sie wirklich umgesetzt.
+- Der Button „📷 Foto" ist wieder entfernt (Sortierung nach Foto läuft über den Import mit Regal, Fach und Position, siehe Chat).

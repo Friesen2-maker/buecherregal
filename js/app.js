@@ -410,7 +410,6 @@ function viewRegal() {
     seg,
     h('button', { class: 'btn' + (S.sortMode ? ' primary' : ''), onclick: () => { S.sortMode = !S.sortMode; S.fitMode = false; S.selected = null; render(); } }, S.sortMode ? '✔ Fertig' : '↕ Sortieren'),
     h('button', { class: 'btn', onclick: openAutoSort }, '⚡ Auto'),
-    h('button', { class: 'btn', onclick: openPhotoSort }, '📷 Foto'),
     h('button', { class: 'btn' + (S.fitMode ? ' primary' : ''), onclick: () => { S.fitMode = !S.fitMode; S.sortMode = false; S.selected = null; render(); } }, S.fitMode ? '✔ Fertig' : '📐 Größe anpassen'),
     h('label', { class: 'zoom' }, '🔍', zoom)));
 
@@ -1443,70 +1442,6 @@ function shelfSheet(draft, isNew, note = '') {
 }
 
 // ---------------------------------------------------------------- Auto-Sortierung
-// Fach nach Foto sortieren: Foto als Vorlage, Bücher in der Reihenfolge des Fotos antippen
-function openPhotoSort() {
-  if (!S.shelves.length) { toast('Es gibt noch kein Regal.'); return; }
-  const st = { shelf: visibleShelfIds()[0] || S.shelves[0].id, fach: 0, picked: [], url: null, big: false };
-  const body = h('div', { class: 'bookform' });
-  const fachBooks = () => S.books.filter(b => b.shelfId === st.shelf && b.fach === st.fach).sort(byOrder).sort((x, y) => (x.anchor === 'r') - (y.anchor === 'r'));
-  const input = h('input', { type: 'file', accept: 'image/*', style: 'display:none' });
-  input.addEventListener('change', () => {
-    const f = input.files[0]; if (!f) return;
-    if (st.url) URL.revokeObjectURL(st.url);
-    st.url = URL.createObjectURL(f); build();
-  });
-  function build() {
-    const sh = S.shelves.find(s => s.id === st.shelf) || S.shelves[0];
-    const cols = sh.cols || 1, n = sh.faecher.length;
-    if (st.fach >= n) st.fach = 0;
-    const list = fachBooks();
-    st.picked = st.picked.filter(id => list.some(b => b.id === id));
-    const sel = h('select', { onchange: e => { st.fach = +e.target.value; st.picked = []; build(); } },
-      sh.faecher.map((_, i) => {
-        const k = S.books.filter(b => b.shelfId === sh.id && b.fach === i).length;
-        return h('option', { value: i, selected: i === st.fach }, `Fach ${i + 1} (Reihe ${Math.floor(i / cols) + 1}${cols > 1 ? ', Spalte ' + (i % cols + 1) : ''}) – ${k} Bücher`);
-      }));
-    const rest = list.filter(b => !st.picked.includes(b.id));
-    const title = b => (b.flat ? '▬ ' : '') + (b.title || '(ohne Titel)');
-    setChildren(body,
-      h('p', { class: 'muted small' }, '1. Regal und Fach wählen. 2. Foto vom Fach wählen (Kamera oder Galerie). 3. Die Bücher unten in der Reihenfolge antippen, in der sie auf dem Foto stehen – von links nach rechts. Das Foto wird nicht gespeichert.'),
-      input,
-      h('div', { class: 'chips' }, S.shelves.map(s => chip(s.name, s.id === st.shelf, () => { st.shelf = s.id; st.fach = 0; st.picked = []; build(); }))),
-      sel,
-      h('div', { class: 'row' },
-        h('button', { class: 'btn', onclick: () => input.click() }, st.url ? '📷 Anderes Foto' : '📷 Foto wählen'),
-        st.url ? h('button', { class: 'btn', onclick: () => { st.big = !st.big; build(); } }, st.big ? '🔍 Verkleinern' : '🔍 Vergrößern') : null),
-      st.url ? h('div', { class: 'ps-photo' + (st.big ? ' big' : '') }, h('img', { src: st.url, alt: 'Foto des Fachs' })) : null,
-      list.length ? null : h('p', { class: 'muted' }, 'In diesem Fach stehen keine Bücher.'),
-      h('div', { class: 'muted small' }, `Noch zu tippen: ${rest.length} von ${list.length}`),
-      h('div', { class: 'ps-chips' }, rest.map(b => h('button', { class: 'ps-chip', onclick: () => { st.picked.push(b.id); build(); } },
-        h('i', { style: 'background:' + defaultColor(b) }), title(b)))),
-      st.picked.length ? h('div', { class: 'ps-seq' }, st.picked.map((id, i) => { const b = list.find(x => x.id === id); return h('span', {}, `${i + 1}. ${b.title}`); })) : null,
-      st.picked.length ? h('div', { class: 'row' },
-        h('button', { class: 'btn', onclick: () => { st.picked.pop(); build(); } }, '↶ Letztes zurück'),
-        h('button', { class: 'btn', onclick: () => { st.picked = []; build(); } }, 'Zurücksetzen')) : null);
-  }
-  build();
-  sheet({
-    title: 'Fach nach Foto sortieren', body, wide: true,
-    actions: [
-      { label: 'Abbrechen', onclick: c => c(true) },
-      {
-        label: 'Übernehmen', kind: 'primary', onclick: async c => {
-          const list = fachBooks();
-          if (!st.picked.length) { toast('Bitte zuerst Bücher in Fotoreihenfolge antippen.'); return; }
-          const seq = [...st.picked.map(id => list.find(b => b.id === id)), ...list.filter(b => !st.picked.includes(b.id))];
-          seq.forEach((b, i) => { b.order = i; });
-          await db.putMany('books', seq);
-          if (st.url) URL.revokeObjectURL(st.url);
-          c(); render(); toast(`Fach neu sortiert (${st.picked.length} von ${list.length} nach Foto).`);
-        },
-      },
-    ],
-    onClose: () => { if (st.url) URL.revokeObjectURL(st.url); },
-  });
-}
-
 function openAutoSort() {
   if (!S.books.length) { toast('Es sind noch keine Bücher vorhanden.'); return; }
   const genres = [...new Set(S.books.map(b => b.genre || ''))];
@@ -1699,9 +1634,10 @@ async function importBookList(text) {
       });
     });
     // Bücher, die dort vorher standen und nicht Teil der Liste sind, ans Ende
+    const moved = new Set(place.map(p => p.b.id)); // alle in dieser Liste platzierten Bücher – auch die, die gerade woanders stehen
     groups.forEach(g => {
       const ids = new Set(g.list.map(p => p.b.id));
-      S.books.filter(x => x.shelfId === g.sh.id && x.fach === g.fach && !ids.has(x.id)).sort(byOrder)
+      S.books.filter(x => x.shelfId === g.sh.id && x.fach === g.fach && !ids.has(x.id) && !moved.has(x.id)).sort(byOrder)
         .forEach((x, n) => upd.push({ id: x.id, shelfId: g.sh.id, fach: g.fach, order: g.list.length + n }));
     });
     await applyPlacements(upd);
