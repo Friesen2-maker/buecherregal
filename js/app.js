@@ -125,7 +125,7 @@ function newBook() {
   return {
     id: uid(), isbn: '', title: '', authors: '', series: '', seriesNo: 0, genre: '', pages: 0,
     format: 'kb', heightCm: 20.5, widthCm: 13.5, thicknessCm: 2.5, thicknessFromPhoto: false,
-    display: null, coverUrl: '', previewLink: '', color: null, notes: '', read: false, rating: 0, review: '', readDate: '', lent: null, print: true, ebook: false, audio: false, reader: '', blurb: '', publisher: '', measured: false,
+    display: null, coverUrl: '', previewLink: '', color: null, notes: '', read: false, rating: 0, review: '', readDate: '', heard: false, heardDate: '', lent: null, print: true, ebook: false, audio: false, reader: '', blurb: '', publisher: '', measured: false,
     shelfId: null, fach: null, order: 0, added: Date.now(),
   };
 }
@@ -222,6 +222,14 @@ function fachLists(shelf) {
 }
 const shelfById = id => S.shelves.find(s => s.id === id);
 const isDigital = b => b.print === false;
+// Gelesen / gehört (Hörbuch) / beides – für die Statistik wählbar
+const consumed = b => !!(b.read || b.heard);
+const statMode = () => S.settings.statMode || 'all';
+const inStat = b => statMode() === 'read' ? !!b.read : statMode() === 'heard' ? !!b.heard : consumed(b);
+const statDate = b => statMode() === 'read' ? (b.readDate || '') : statMode() === 'heard' ? (b.heardDate || '') : (b.readDate || b.heardDate || '');
+const logIn = e => { const k = e.kind || 'read'; return statMode() === 'all' || k === 'both' || k === statMode(); };
+const KIND = { read: '📖 gelesen', heard: '🎧 gehört', both: '📖🎧 gelesen + gehört' };
+const kindOf = b => b.read && b.heard ? 'both' : b.heard ? 'heard' : 'read';
 // „Abwesend“: dauerhaft bei einem anderen Profil (verliehen) bzw. hier nur aufbewahrt (gehört einem anderen Profil)
 const isAway = b => !!b.keptFor || !!(b.lent?.to && b.lent.permanent);
 const ownBooks = () => S.books.filter(b => !b.keptFor);
@@ -452,7 +460,8 @@ function viewRegal() {
       nKept ? h('span', {}, h('b', {}, nKept), ' aufbewahrt für andere') : null,
       h('span', {}, h('b', {}, placed), ' im Regal'),
       h('span', {}, h('b', {}, stackBooks().length), ' auf dem Stapel'),
-      h('span', {}, h('b', {}, read), ' gelesen')));
+      h('span', {}, h('b', {}, read), ' gelesen'),
+      S.books.some(b => b.heard) ? h('span', {}, h('b', {}, S.books.filter(b => b.heard).length), ' gehört') : null));
   }
   const days = (Date.now() - (S.settings.lastBackup || 0)) / 864e5;
   if (S.books.length >= 5 && (!S.settings.lastBackup || days > 14)) {
@@ -725,7 +734,7 @@ function viewBooks() {
   const ssel = h('select', { class: 'in', onchange: e => { S.listSort = e.target.value; refresh(); } },
     [['title', 'Titel A–Z'], ['author', 'Autor:in A–Z'], ['added', 'Zuletzt hinzugefügt'], ['rating', 'Beste Bewertung']].map(([v, l]) => h('option', { value: v, selected: S.listSort === v }, l)));
   const stsel = h('select', { class: 'in', onchange: e => { S.statusFilter = e.target.value; refresh(); } },
-    [['', 'Alle'], ['print', '📕 Bücher (gedruckt)'], ['unread', 'Ungelesen'], ['read', 'Gelesen'], ['rated', 'Bewertet'], ['lent', 'Verliehen'], ['ebook', '📱 E-Book'], ['audio', '🎧 Hörbuch'], ['digital', 'Nur digital']].map(([v, l]) => h('option', { value: v, selected: S.statusFilter === v }, l)));
+    [['', 'Alle'], ['print', '📕 Bücher (gedruckt)'], ['unread', 'Ungelesen'], ['read', 'Gelesen'], ['heard', '🎧 Gehört'], ['rated', 'Bewertet'], ['lent', 'Verliehen'], ['ebook', '📱 E-Book'], ['audio', '🎧 Hörbuch'], ['digital', 'Nur digital']].map(([v, l]) => h('option', { value: v, selected: S.statusFilter === v }, l)));
   const count = h('div', { class: 'muted small' });
   const pickBar = h('div', { class: 'row wrap' });
   const list = h('div', { class: 'blist' });
@@ -736,6 +745,7 @@ function viewBooks() {
       else if (S.genreFilter && gKey(b.genre) !== gKey(S.genreFilter)) return false;
       if (S.statusFilter === 'unread' && b.read) return false;
       if (S.statusFilter === 'read' && !b.read) return false;
+      if (S.statusFilter === 'heard' && !b.heard) return false;
       if (S.statusFilter === 'rated' && !b.rating) return false;
       if (S.statusFilter === 'lent' && !b.lent?.to) return false;
       if (S.statusFilter === 'ebook' && !b.ebook) return false;
@@ -764,7 +774,7 @@ function viewBooks() {
         h('div', { class: 'brow-t' },
           h('div', { class: 'brow-title' }, b.title || '(ohne Titel)'),
           h('div', { class: 'muted small' }, [b.authors, b.series ? `${b.series}${b.seriesNo ? ' #' + b.seriesNo : ''}` : '', b.genre].filter(Boolean).join(' · ')),
-          (b.rating || b.read) ? h('div', { class: 'small' }, h('span', { class: 'stars-s' }, stars(b.rating)), b.read ? ' ✓ gelesen' : '', b.review ? ' · 📝' : '') : null,
+          (b.rating || b.read || b.heard) ? h('div', { class: 'small' }, h('span', { class: 'stars-s' }, stars(b.rating)), b.read ? ' ✓ gelesen' : '', b.heard ? ' 🎧 gehört' : '', b.review ? ' · 📝' : '') : null,
           (b.ebook || b.audio || isDigital(b)) ? h('div', { class: 'small' }, [b.ebook ? '📱 E-Book' + (b.reader ? ' (' + b.reader + ')' : '') : '', b.audio ? '🎧 Hörbuch' : '', isDigital(b) ? '· nur digital' : ''].filter(Boolean).join('  ')) : null,
           b.keptFor ? h('div', { class: 'small lent-t' }, `📥 aufbewahrt für ${b.keptFor}`) : null,
           b.lent?.to ? h('div', { class: 'small lent-t' }, `📤 verliehen an ${b.lent.to}${b.lent.since ? ' seit ' + new Date(b.lent.since).toLocaleDateString('de-DE') : ''}`) : null,
@@ -818,7 +828,7 @@ function authorSheet(name) {
     h('div', { class: 'muted small' }, `${own.length} Bücher von ${name} im Bestand`),
     own.map(b => h('div', { class: 'col' },
       h('button', { class: 'brow', onclick: () => { s.close(); openBook(b.id); } },
-        h('div', { class: 'brow-t' }, h('div', { class: 'brow-title' }, b.title), h('div', { class: 'small muted' }, [b.series ? `${b.series}${b.seriesNo ? ' #' + b.seriesNo : ''}` : '', b.read ? '✓ gelesen' : 'ungelesen', stars(b.rating)].filter(Boolean).join(' · ')))),
+        h('div', { class: 'brow-t' }, h('div', { class: 'brow-title' }, b.title), h('div', { class: 'small muted' }, [b.series ? `${b.series}${b.seriesNo ? ' #' + b.seriesNo : ''}` : '', b.read ? '✓ gelesen' : (b.heard ? '' : 'ungelesen'), b.heard ? '🎧 gehört' : '', stars(b.rating)].filter(Boolean).join(' · ')))),
       h('button', { class: 'btn small', onclick: async ev => {
         ev.target.disabled = true; res.replaceChildren(h('div', { class: 'muted small' }, `Suche deutsche Ausgabe von „${b.title}“ …`));
         const list = (await searchEditions(b.title, b.authors, 'de')).filter(r => r.isbn !== b.isbn);
@@ -1004,14 +1014,14 @@ async function giveToProfile(ids) {
     const c = structuredClone(b);
     c.shelfId = null; c.fach = null; c.order = 0; delete c.anchor; c.lent = null;
     c.keptFor = back ? '' : (b.keptFor || me.name);
-    if (back && b.read) { // gelesenes Buch geht zurück: bleibt in der Lesestatistik („Außerdem gelesen“)
-      (S.settings.readLog ||= []).push({ id: uid(), bookId: b.id, title: b.title, authors: firstAuthor(b), date: b.readDate || '' });
+    if (back && consumed(b)) { // gelesenes/gehörtes Buch geht zurück: bleibt in der Lesestatistik („Außerdem gelesen“)
+      (S.settings.readLog ||= []).push({ id: uid(), bookId: b.id, title: b.title, authors: firstAuthor(b), date: b.readDate || b.heardDate || '', kind: kindOf(b) });
       await saveSettings();
     }
     if (back) { // Rückgabe: Lesestand, Bewertung und Rezension des Besitzers bleiben, wie sie bei ihm sind
-      try { const ex = await getFrom(target.db, 'books', b.id); if (ex) Object.assign(c, { read: ex.read, readDate: ex.readDate, rating: ex.rating, review: ex.review }); } catch { /* Kopie bleibt */ }
+      try { const ex = await getFrom(target.db, 'books', b.id); if (ex) Object.assign(c, { read: ex.read, readDate: ex.readDate, heard: !!ex.heard, heardDate: ex.heardDate || '', rating: ex.rating, review: ex.review }); } catch { /* Kopie bleibt */ }
     }
-    if (!back) { c.read = false; c.readDate = ''; c.kr = true; } // Lesestand des Besitzers gilt nicht für die Aufbewahrungs-Kopie
+    if (!back) { c.read = false; c.readDate = ''; c.heard = false; c.heardDate = ''; c.kr = true; } // Lesestand des Besitzers gilt nicht für die Aufbewahrungs-Kopie
     await putBookInto(target.db, c, photos.filter(p => p.bookId === b.id));
     if (b.keptFor) {
       S.books = S.books.filter(x => x.id !== b.id);
@@ -1245,6 +1255,8 @@ function bookSheet(draft, isNew, opts = {}) {
       h('h3', {}, 'Meine Rezension'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!draft.read, onchange: e => { draft.read = e.target.checked; if (draft.read && !draft.readDate) draft.readDate = todayIso(); build(); } }), ' ✓ Gelesen'),
       draft.read ? field('Gelesen am', h('input', { class: 'in', type: 'date', value: draft.readDate || '', onchange: e => { draft.readDate = e.target.value; } })) : null,
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!draft.heard, onchange: e => { draft.heard = e.target.checked; if (draft.heard && !draft.heardDate) draft.heardDate = todayIso(); build(); } }), ' 🎧 Gehört (Hörbuch)'),
+      draft.heard ? field('Gehört am', h('input', { class: 'in', type: 'date', value: draft.heardDate || '', onchange: e => { draft.heardDate = e.target.value; } })) : null,
       field('Bewertung', starRow(draft.rating || 0, v => { draft.rating = v; build(); })),
       field('Rezension', h('textarea', { class: 'in', rows: 6, placeholder: 'Was hat dir gefallen, was nicht? Lieblingsfiguren, Zitate, Fazit …', oninput: e => { draft.review = e.target.value; } }, draft.review || '')),
       h('h3', {}, 'Verliehen'),
@@ -1620,9 +1632,9 @@ async function mergeGroup(g) {
   const sorted = [...g].sort((a, b) => keepScore(b) - keepScore(a) || a.added - b.added);
   const keep = sorted[0];
   for (const d of sorted.slice(1)) {
-    for (const f of ['isbn', 'series', 'genre', 'coverUrl', 'previewLink', 'notes', 'review', 'readDate', 'blurb', 'reader']) if (!keep[f] && d[f]) keep[f] = d[f];
+    for (const f of ['isbn', 'series', 'genre', 'coverUrl', 'previewLink', 'notes', 'review', 'readDate', 'heardDate', 'blurb', 'reader']) if (!keep[f] && d[f]) keep[f] = d[f];
     for (const f of ['seriesNo', 'pages', 'rating']) if (!keep[f] && d[f]) keep[f] = d[f];
-    for (const f of ['read', 'ebook', 'audio']) if (d[f]) keep[f] = true;
+    for (const f of ['read', 'heard', 'ebook', 'audio']) if (d[f]) keep[f] = true;
     if (!keep.lent && d.lent) keep.lent = d.lent;
     if (keep.print === false && d.print !== false) keep.print = true;
     if (!keep.shelfId && d.shelfId && shelfById(d.shelfId)) { keep.shelfId = d.shelfId; keep.fach = d.fach; keep.order = d.order; }
@@ -2113,36 +2125,53 @@ async function importBackupText(text) {
 }
 
 // Lesejournal: Bücher, die ich gelesen habe, die aber nicht (mehr) im Bestand sind (geliehen, zurückgegeben, von Hand eingetragen)
+// Aufklappbare Liste aller gelesenen/gehörten Bücher mit Datum (Bestand + Lesejournal)
+function readListBlock() {
+  const fmt = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('de-DE') : 'Datum unbekannt';
+  const bookDates = b => b.read && b.heard ? `gelesen ${fmt(b.readDate)} · gehört ${fmt(b.heardDate)}` : b.heard ? `gehört ${fmt(b.heardDate)}` : fmt(b.readDate);
+  const items = [
+    ...S.books.filter(inStat).map(b => ({ title: b.title, authors: firstAuthor(b), date: statDate(b), id: b.id, txt: bookDates(b), icon: b.read && b.heard ? '📖🎧' : b.heard ? '🎧' : '📖' })),
+    ...(S.settings.readLog || []).filter(logIn).map(e => ({ title: e.title, authors: e.authors, date: e.date || '', txt: (e.kind === 'heard' ? 'gehört ' : '') + fmt(e.date), icon: e.kind === 'both' ? '📖🎧' : e.kind === 'heard' ? '🎧' : '📖', log: true })),
+  ].sort((a, b) => !a.date - !b.date || (b.date || '').localeCompare(a.date || '') || cmpDe(a.title, b.title));
+  if (!items.length) return null;
+  return h('div', { class: 'col', style: { marginTop: '8px' } },
+    h('button', { class: 'btn small', onclick: () => { S.readListOpen = !S.readListOpen; render(); } }, (S.readListOpen ? '▾ ' : '▸ ') + `Liste ${S.readListOpen ? 'verbergen' : 'anzeigen'} (${items.length})`),
+    S.readListOpen ? items.map(x => h(x.id ? 'button' : 'div', { class: x.id ? 'brow' : 'row', ...(x.id ? { onclick: () => openBook(x.id) } : {}) },
+      h('div', { class: 'brow-t' }, h('div', { class: 'brow-title' }, x.icon + ' ' + x.title), h('div', { class: 'small muted' }, [x.txt, x.authors, x.log ? 'aus „Außerdem gelesen“' : ''].filter(Boolean).join(' · '))))) : null);
+}
+
 function journalBlock() {
   const log = [...(S.settings.readLog || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '') || cmpDe(a.title, b.title));
-  const total = S.books.filter(b => b.read).length + log.length;
+  const total = S.books.filter(consumed).length + log.length;
   const fmt = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('de-DE') : 'Datum unbekannt';
   return h('div', { class: 'col', style: { marginTop: '10px' } },
     h('h3', {}, '📖 Außerdem gelesen'),
-    h('div', { class: 'muted small' }, `Bücher, die nicht (mehr) bei dir stehen – z. B. geliehen oder zurückgegeben. Jemals gelesen insgesamt: ${total} (Bestand + diese Liste).`),
-    log.map(e => h('div', { class: 'row wrap' },
-      h('div', { style: { flex: '1' } }, h('b', {}, e.title), h('div', { class: 'small muted' }, [e.authors, fmt(e.date)].filter(Boolean).join(' · '))),
+    h('div', { class: 'muted small' }, `Bücher, die nicht (mehr) bei dir stehen – z. B. geliehen oder zurückgegeben. Jemals gelesen oder gehört insgesamt: ${total} (Bestand + diese Liste).`),
+    log.length ? h('button', { class: 'btn small', onclick: () => { S.journalOpen = !S.journalOpen; render(); } }, (S.journalOpen ? '▾ ' : '▸ ') + `Einträge ${S.journalOpen ? 'verbergen' : 'anzeigen'} (${log.length})`) : null,
+    S.journalOpen ? log.map(e => h('div', { class: 'row wrap' },
+      h('div', { style: { flex: '1' } }, h('b', {}, e.title), h('div', { class: 'small muted' }, [KIND[e.kind || 'read'], e.authors, fmt(e.date)].filter(Boolean).join(' · '))),
       h('button', { class: 'btn small', onclick: () => journalSheet(e) }, '✎'),
       h('button', { class: 'btn small danger', 'aria-label': 'Eintrag löschen', onclick: async () => {
         if (!(await confirmDlg(`„${e.title}“ aus der Liste entfernen?`, 'Entfernen', true))) return;
         S.settings.readLog = (S.settings.readLog || []).filter(x => x.id !== e.id); await saveSettings(); render();
-      } }, '🗑'))),
+      } }, '🗑'))) : null,
     h('button', { class: 'btn', onclick: () => journalSheet(null) }, '+ Gelesenes Buch eintragen'));
 }
 function journalSheet(entry) {
-  const d = { title: entry?.title || '', authors: entry?.authors || '', date: entry ? entry.date || '' : todayIso() };
+  const d = { title: entry?.title || '', authors: entry?.authors || '', date: entry ? entry.date || '' : todayIso(), kind: entry?.kind || 'read' };
   const body = h('div', { class: 'col' },
     h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Titel'), h('input', { class: 'in', value: d.title, placeholder: 'Titel', oninput: e => { d.title = e.target.value; } })),
     h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Autor:in (optional)'), h('input', { class: 'in', value: d.authors, oninput: e => { d.authors = e.target.value; } })),
-    h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Fertig gelesen am'), h('input', { class: 'in', type: 'date', value: d.date, onchange: e => { d.date = e.target.value; } })));
+    h('div', { class: 'chips' }, Object.entries(KIND).map(([k, t]) => h('button', { type: 'button', class: 'chip' + (d.kind === k ? ' on' : ''), onclick: e => { d.kind = k; [...e.target.parentNode.children].forEach(c => c.classList.toggle('on', c === e.target)); } }, t))),
+    h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Fertig gelesen/gehört am'), h('input', { class: 'in', type: 'date', value: d.date, onchange: e => { d.date = e.target.value; } })));
   sheet({ title: entry ? 'Eintrag ändern' : 'Gelesenes Buch eintragen', body, actions: [
     { label: 'Abbrechen', onclick: c => c(true) },
     { label: 'Speichern', kind: 'primary', onclick: async c => {
       const title = d.title.trim();
       if (!title) { toast('Bitte einen Titel eintragen.'); return; }
       const log = S.settings.readLog || (S.settings.readLog = []);
-      if (entry) Object.assign(log.find(x => x.id === entry.id) || {}, { title, authors: d.authors.trim(), date: d.date });
-      else log.push({ id: uid(), title, authors: d.authors.trim(), date: d.date });
+      if (entry) Object.assign(log.find(x => x.id === entry.id) || {}, { title, authors: d.authors.trim(), date: d.date, kind: d.kind });
+      else log.push({ id: uid(), title, authors: d.authors.trim(), date: d.date, kind: d.kind });
       await saveSettings(); c(); render();
     } },
   ] });
@@ -2150,21 +2179,26 @@ function journalSheet(entry) {
 
 // Jahresstatistik: gelesen pro Jahr, Seiten, Durchschnitt, Lieblinge
 function statsCard() {
-  const read = S.books.filter(b => b.read);
+  const read = S.books.filter(inStat);
   const card = h('div', { class: 'card' }, h('h3', {}, '📊 Lesestatistik'));
+  if (S.books.some(b => b.heard) || (S.settings.readLog || []).some(e => e.kind && e.kind !== 'read')) {
+    const nR = S.books.filter(b => b.read).length, nH = S.books.filter(b => b.heard).length, nB = S.books.filter(b => b.read && b.heard).length;
+    card.append(h('div', { class: 'chips' }, [['all', 'Alles'], ['read', '📖 Gelesen'], ['heard', '🎧 Gehört']].map(([k, t]) => h('button', { type: 'button', class: 'chip' + (statMode() === k ? ' on' : ''), onclick: async () => { S.settings.statMode = k; await saveSettings(); render(); } }, t))),
+      h('div', { class: 'muted small' }, `📖 ${nR} gelesen · 🎧 ${nH} gehört · davon ${nB} beides · ${S.books.filter(consumed).length} verschiedene Bücher`));
+  }
   {
     const y = String(new Date().getFullYear());
-    const done = S.books.filter(b => b.read && (b.readDate || '').startsWith(y)).length;
+    const done = S.books.filter(b => inStat(b) && statDate(b).startsWith(y)).length;
     const goal = S.settings.goal || 0;
     card.append(h('div', { class: 'row' },
       h('label', { class: 'field' }, h('span', { class: 'lbl' }, `Leseziel ${y} (Bücher)`),
         h('input', { class: 'in', type: 'number', min: 0, max: 999, value: goal || '', placeholder: 'z. B. 24', onchange: async e => { S.settings.goal = Math.max(0, Math.round(num(e.target.value, 0))); await saveSettings(); render(); } }))),
       ...(goal ? [h('div', { class: 'ybar' }, h('span', { class: 'bar' }, h('i', { style: { width: Math.min(100, done / goal * 100) + '%' } })), h('span', { class: 'small' }, `${done} / ${goal}${done >= goal ? ' 🎉' : ''}`))] : []));
   }
-  if (!read.length) { card.append(h('div', { class: 'muted small' }, 'Sobald Bücher als „Gelesen“ markiert sind, erscheint hier deine Statistik.'), journalBlock()); return card; }
+  if (!read.length) { card.append(h('div', { class: 'muted small' }, 'Sobald Bücher als „Gelesen“ oder „Gehört“ markiert sind, erscheint hier deine Statistik.'), readListBlock(), journalBlock()); return card; }
   const byYear = new Map();
   for (const b of read) {
-    const y = b.readDate ? b.readDate.slice(0, 4) : 'ohne Datum';
+    const y = statDate(b) ? statDate(b).slice(0, 4) : 'ohne Datum';
     const e = byYear.get(y) || { n: 0, pages: 0 };
     e.n++; e.pages += b.pages || 0; byYear.set(y, e);
   }
@@ -2176,7 +2210,7 @@ function statsCard() {
   const topG = [...gc.entries()].sort((a, b) => b[1] - a[1])[0];
   const best = [...rated].sort((a, b) => b.rating - a.rating).slice(0, 3);
   card.append(
-    h('div', { class: 'muted small' }, `${read.length} Bücher gelesen${ownBooks().length ? ` (davon ${read.filter(b => !b.keptFor).length} von ${ownBooks().length} eigenen Büchern = ${Math.round(read.filter(b => !b.keptFor).length / ownBooks().length * 100)} %)` : ''}, ${read.reduce((s, b) => s + (b.pages || 0), 0).toLocaleString('de-DE')} Seiten`),
+    h('div', { class: 'muted small' }, `${read.length} Bücher ${statMode() === 'heard' ? 'gehört' : statMode() === 'read' ? 'gelesen' : 'gelesen oder gehört'}${ownBooks().length ? ` (davon ${read.filter(b => !b.keptFor).length} von ${ownBooks().length} eigenen Büchern = ${Math.round(read.filter(b => !b.keptFor).length / ownBooks().length * 100)} %)` : ''}, ${read.reduce((s, b) => s + (b.pages || 0), 0).toLocaleString('de-DE')} Seiten`),
     ...years.map(([y, e]) => h('div', { class: 'ybar' },
       h('span', { class: 'y' }, y),
       h('span', { class: 'bar' }, h('i', { style: { width: Math.max(6, e.n / max * 100) + '%' } })),
@@ -2184,7 +2218,7 @@ function statsCard() {
     rated.length ? h('div', { class: 'small' }, `Ø Bewertung: ${avg.toFixed(1).replace('.', ',')} ★ (${rated.length} bewertet)`) : null,
     topG ? h('div', { class: 'small' }, `Meistgelesenes Genre: ${topG[0]} (${topG[1]})`) : null,
     best.length ? h('div', { class: 'small' }, 'Beste: ' + best.map(b => `${b.title} ${stars(b.rating)}`).join(' · ')) : null,
-    journalBlock());
+    readListBlock(), journalBlock());
   return card;
 }
 

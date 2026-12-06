@@ -189,3 +189,12 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 
 ## v1.26.0
 - **Lesejournal „📖 Außerdem gelesen“** (Mehr → Lesestatistik): Liste gelesener Bücher, die nicht (mehr) im Bestand sind – nur Titel, optional Autor:in, und „Fertig gelesen am“. Einträge von Hand mit „+ Gelesenes Buch eintragen“ (z. B. geliehene Bücher), änderbar (✎) und löschbar (🗑). Gibst du ein aufbewahrtes Buch zurück, das du als gelesen markiert hattest, trägt die App es automatisch ein (mit „Gelesen am“, falls gesetzt). Angezeigt wird auch „Jemals gelesen insgesamt“ (gelesene Bücher im Bestand + Liste). Die bisherigen Zahlen, Jahresbalken und das Leseziel zählen nur den Bestand. Die Liste liegt in den Profil-Einstellungen und ist im Backup enthalten.
+
+## v1.26.1
+- Lesestatistik: aufklappbare „Liste der gelesenen Bücher“ (Titel, Datum „Fertig gelesen“, Autor:in; neueste zuerst, ohne Datum zuletzt). Enthält gelesene Bücher im Bestand (Antippen öffnet das Buch) und die Einträge aus „Außerdem gelesen“. Standardmäßig zugeklappt; ebenso die Einträge unter „Außerdem gelesen“.
+
+## v1.27.0
+- **Gehört (Hörbuch):** Neben „Gelesen“ gibt es im Buch-Dialog „🎧 Gehört (Hörbuch)“ mit „Gehört am“. Ein Buch kann gelesen, gehört oder beides sein. In der Bücherliste erscheint „✓ gelesen“ bzw. „🎧 gehört“, neuer Filter „🎧 Gehört“, in der Regal-Kopfzeile „N gehört“.
+- **Lesestatistik:** Sobald es gehörte Bücher gibt, schaltest du mit „Alles / 📖 Gelesen / 🎧 Gehört“ um, was Jahresbalken, Zahlen, Durchschnitt und Leseziel zählen („Alles“ = gelesen oder gehört, jedes Buch nur einmal). Darüber steht „N gelesen · N gehört · davon N beides · N verschiedene Bücher“. Die aufklappbare Liste zeigt je Buch 📖/🎧/📖🎧 und die Daten („gelesen … · gehört …“).
+- **Außerdem gelesen:** Einträge haben eine Art (gelesen / gehört / beides). Beim Zurückgeben aufbewahrter Bücher wird sie automatisch gesetzt.
+- Aufbewahrte Bücher: „Gehört“ wird wie „Gelesen“ nicht vom Besitzer übernommen und bei der Rückgabe nicht überschrieben.
