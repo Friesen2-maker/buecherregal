@@ -174,3 +174,6 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 ## v1.25.0
 - **Backup mit allen Profilen:** Gibt es mehrere Profile, fragt „Backup erstellen/teilen“, ob nur das aktive oder alle Profile gesichert werden. Das Backup „Alle Profile“ (Format 2) enthält je Profil Name, Regale, Bücher mit Platzierung, Fotos, Wunschzettel und Einstellungen sowie die eigenen Regal-Vorlagen. Beim Einspielen wählst du die Profile aus; vorhandene Profile (gleiche Kennung oder gleicher Name) werden ersetzt, fehlende neu angelegt, nicht gewählte bleiben unverändert. Danach lädt die App neu. Alte Backups (nur ein Profil) lassen sich weiter einspielen und ersetzen das aktive Profil; enthalten sie Vorlagen, werden diese übernommen.
 - Nach einem Backup „Alle Profile“ gilt der Backup-Hinweis für jedes Profil als erledigt.
+
+## v1.25.1
+- Regal-Beschriftung auf dem Handy (Bildschirm ≤ 700 px): Name und Zähler („36 Bücher, 0 gelesen“) stehen jetzt in zwei Zeilen hochkant links neben jedem Regal (Handy zum Lesen drehen), damit sich die Beschriftungen nebeneinanderstehender Regale nicht mehr überlappen. Am PC/breit bleibt die Zeile über dem Regal.

@@ -167,7 +167,7 @@ export function renderRegal(shelf, fachBooks, ctx) {
   const frame = h('div', { class: `regal theme-${shelf.theme || 'white'}${stair ? ' stair' : ''}`, dataset: { shelf: shelf.id } });
   {
     const all = fachBooks.flat();
-    frame.append(h('div', { class: 'regal-name' }, `${shelf.name} · ${all.length} Bücher, ${all.filter(b => b.read).length} gelesen`));
+    frame.append(h('div', { class: 'regal-name' }, h('span', { class: 'rn-a' }, shelf.name), h('span', { class: 'rn-b' }, `${all.length} Bücher, ${all.filter(b => b.read).length} gelesen`)));
   }
   const body = h('div', { class: 'regal-body' });
   for (let start = 0; start < shelf.faecher.length; start += cols) {
@@ -209,7 +209,7 @@ function renderGrid(shelf, fachBooks, ctx) {
   const { cols, rows, colW, rowH } = gridDims(shelf);
   const frame = h('div', { class: `regal theme-${shelf.theme || 'white'} stair gridded`, dataset: { shelf: shelf.id } });
   const all = fachBooks.flat();
-  frame.append(h('div', { class: 'regal-name' }, `${shelf.name} · ${all.length} Bücher, ${all.filter(b => b.read).length} gelesen`));
+  frame.append(h('div', { class: 'regal-name' }, h('span', { class: 'rn-a' }, shelf.name), h('span', { class: 'rn-b' }, `${all.length} Bücher, ${all.filter(b => b.read).length} gelesen`)));
   const body = h('div', { class: 'regal-grid', style: {
     display: 'grid',
     gridTemplateColumns: colW.map(w => w * ppc + 'px').join(' '),

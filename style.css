@@ -304,3 +304,13 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
 /* Kopfzeile: Titel und „Bibliothek von …“ auf einer gemeinsamen Grundlinie, Titel etwas höher zum C */
 .brand-t { position: relative; top: -1px; }
 .brand-sub { position: relative; top: 1px; }
+/* Regal-Beschriftung: Name und Zähler als zwei Zeilen */
+.regal-name .rn-b::before { content: ' · '; }
+@media (max-width: 700px) {
+  /* Handy: Beschriftung hochkant links neben dem Regal (Handy zum Lesen drehen), damit sich Namen nicht überlappen */
+  .wall { gap: 42px; padding-left: 40px; }
+  .regal-name { top: 0; bottom: 0; left: auto; right: 100%; margin-right: 6px; writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-size: 11px; line-height: 1.25; display: flex; flex-direction: column; justify-content: flex-start; overflow: hidden; pointer-events: none; }
+  .regal-name span { display: block; overflow: hidden; text-overflow: ellipsis; max-height: 100%; }
+  .regal-name .rn-a { font-weight: 600; }
+  .regal-name .rn-b::before { content: none; }
+}
