@@ -75,7 +75,7 @@ textarea.in { resize: vertical; }
 .fach-in { display: flex; align-items: flex-end; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding-left: 2px; position: relative; }
 .fach-in::-webkit-scrollbar { display: none; }
 .fach-empty { margin: auto; color: #00000066; font-size: 12px; }
-.board { height: 17px; display: flex; align-items: center; justify-content: flex-end; padding: 0 6px; font-size: 10px; }
+.board { height: var(--boardh, 17px); display: flex; align-items: center; justify-content: flex-end; padding: 0 6px; font-size: 10px; }
 .board.over .cap { color: #c0152f; font-weight: 700; }
 .regal-row + .regal-row, .regal-body > .regal-row { margin-bottom: 0; }
 
@@ -307,13 +307,6 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
 .brand-sub { position: relative; top: 1px; }
 /* Regal-Beschriftung: Name und Zähler als zwei Zeilen */
 .regal-name .rn-b::before { content: ' · '; }
-@media (max-width: 700px) {
-  /* Handy: Beschriftung hochkant links neben dem Regal (Handy zum Lesen drehen), damit sich Namen nicht überlappen */
-  .wall { gap: 42px; padding-left: 40px; }
-  .regal-name { top: 0; bottom: 0; left: auto; right: 100%; margin-right: 6px; writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-size: 11px; line-height: 1.25; display: flex; flex-direction: column; justify-content: flex-start; overflow: hidden; pointer-events: none; }
-  .regal-name span { display: block; overflow: hidden; text-overflow: ellipsis; max-height: 100%; }
-  .regal-name .rn-a { font-weight: 600; }
-  .regal-name .rn-b::before { content: none; }
 }
 
 .wall { cursor: grab; }
@@ -340,15 +333,19 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
 .cap-l { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .cap-r { flex: none; }
 .cap-warn { width: 100%; padding: 1px 4px; min-height: 17px; line-height: 1; }
-/* Regalnamen hochkant neben dem Regal, sobald sie nicht mehr passen (automatisch, z. B. bei kleinem Zoom) */
-.wall.side-names { gap: 42px; padding-left: 40px; }
-.wall.side-names .regal-name { top: 0; bottom: 0; left: auto; right: 100%; margin-right: 6px; writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-size: 11px; line-height: 1.25; display: flex; flex-direction: column; justify-content: flex-start; overflow: hidden; pointer-events: none; }
-.wall.side-names .regal-name span { display: block; overflow: hidden; text-overflow: ellipsis; max-height: 100%; }
-.wall.side-names .regal-name .rn-a { font-weight: 600; }
-.wall.side-names .regal-name .rn-b::before { content: none; }
 
 .board { container-type: inline-size; }
 
 .board { font-size: var(--capfs, 10px); }
 .cap-warn { font-size: inherit; }
 @container (max-width: 6.5em) { .cap-w { display: none; } }
+
+/* Regalnamen hochkant neben dem Regal (automatisch oder per Option); Zeilenumbruch nur, wenn es nicht in einer Zeile passt */
+.regal-name { font-size: var(--namefs, 12px); }
+.wall.side-names { gap: 42px; padding-left: 40px; }
+.wall.side-names .regal-name { top: 0; bottom: 0; left: auto; right: 100%; margin-right: 6px; writing-mode: vertical-rl; transform: rotate(180deg); white-space: normal; text-align: start; line-height: 1.25; overflow: hidden; pointer-events: none; font-size: var(--namefs, 11px); }
+.wall.side-names .regal-name span { display: inline; }
+.wall.side-names .regal-name .rn-a { font-weight: 600; }
+.wall.side-names.nm-down .regal-name { transform: none; }
+.wall.side-names.nm-top:not(.nm-down) .regal-name, .wall.side-names.nm-down:not(.nm-top) .regal-name { text-align: end; }
+.regal-name { top: calc(var(--namefs, 12px) * -1.75); }

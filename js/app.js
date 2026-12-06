@@ -284,7 +284,7 @@ function ctx(extra = {}) {
     ppc: S.settings.ppc, mode: S.settings.mode, capMode: 'spine', showDims: !!S.settings.showDims,
     selectedId: S.selected, sortMode: S.sortMode || S.fitMode, hitIds: S.hitIds, foundId: S.foundId,
     photo: (b, side) => photoUrl(b.id, side),
-    locked: new Set(S.settings.autoLock || []),
+    locked: new Set(S.settings.autoLock || []), labelSize: +S.settings.labelSize || 0,
     coverFallback, color: defaultColor, ...extra,
   };
 }
@@ -293,9 +293,13 @@ const chip = (label, on, fn) => h('button', { class: 'chip' + (on ? ' on' : ''),
 // Regalnamen: passt ein Name nicht mehr über sein Regal (z. B. kleiner Zoom), stehen alle Namen hochkant seitlich wie auf dem Handy
 function fitNames(wall) {
   if (!wall.isConnected) return;
+  const mode = S.settings.nameMode || 'auto';
+  wall.classList.toggle('nm-down', S.settings.nameDir === 'down');
+  wall.classList.toggle('nm-top', S.settings.nameAlign === 'top');
   wall.classList.remove('side-names');
-  const bad = [...wall.querySelectorAll('.regal')].some(r => { const n = r.querySelector('.regal-name'); return n && n.scrollWidth > r.offsetWidth + 18; });
-  wall.classList.toggle('side-names', bad);
+  let side = mode === 'side';
+  if (mode === 'auto') side = window.innerWidth <= 700 || [...wall.querySelectorAll('.regal')].some(r => { const n = r.querySelector('.regal-name'); return n && n.scrollWidth > r.offsetWidth + 18; });
+  wall.classList.toggle('side-names', side);
 }
 window.addEventListener('resize', () => { const w = document.querySelector('.wall'); if (w) fitNames(w); });
 
@@ -308,7 +312,7 @@ function render() {
   const v = S.settings.view;
   $('#ver').textContent = 'v' + VERSION;
   if (v === 'regal') { $('#title').innerHTML = LOGO_SVG + '<span class="brand-t">LYDS Bücherregal</span>'; const sub = document.createElement('small'); sub.className = 'brand-sub'; sub.textContent = 'Bibliothek von ' + activeProfile().name; $('#title').append(sub); }
-  else $('#title').textContent = { books: 'Bücher', regale: 'Regale', wish: 'Wunschzettel', more: 'Mehr' }[v];
+  else $('#title').textContent = { books: 'Bücher', regale: 'Regale', wish: 'Wunschzettel', more: 'Optionen' }[v];
   main.append(v === 'regal' ? viewRegal() : v === 'books' ? viewBooks() : v === 'regale' ? viewShelves() : v === 'wish' ? viewWish() : viewMore());
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v && (b.dataset.view !== 'books' || (b.dataset.filter || '') === (['audio', 'ebook'].includes(S.statusFilter) ? S.statusFilter : ''))));
   main.scrollTop = prevScroll;
@@ -1038,7 +1042,7 @@ async function giveToProfile(ids) {
   const me = activeProfile();
   const others = profiles().filter(p => p.id !== me.id);
   if (!books.length) return false;
-  if (!others.length) { toast('Lege zuerst unter Mehr → Profile ein zweites Profil an.', 4000); return false; }
+  if (!others.length) { toast('Lege zuerst unter Optionen → Profile ein zweites Profil an.', 4000); return false; }
   const kept = books.filter(b => b.keptFor).length;
   const target = await new Promise(res => {
     let done = false;
@@ -2518,6 +2522,40 @@ function dataCard() {
       h('li', {}, 'Die App selbst wird nur bei einer neuen Version neu geladen (ca. 0,5 MB). Bereits geladene Cover bleiben gespeichert.')));
 }
 
+// Optionen → Anzeige & Beschriftung
+function labelCard() {
+  const card = h('div', { class: 'card' });
+  const set = async (k, v) => { S.settings[k] = v; await saveSettings(); build(); };
+  function build() {
+    const ls = +S.settings.labelSize || 0, nm = S.settings.nameMode || 'auto', side = nm === 'side' || (nm === 'auto');
+    const val = h('b', {}, ls ? ls + ' px' : 'automatisch (folgt dem Zoom)');
+    const rng = h('input', { type: 'range', min: 0, max: 20, step: 1, value: ls, 'aria-label': 'Schriftgröße der Beschriftungen' });
+    rng.addEventListener('input', () => { val.textContent = +rng.value ? rng.value + ' px' : 'automatisch (folgt dem Zoom)'; });
+    rng.addEventListener('change', () => set('labelSize', +rng.value));
+    setChildren(card,
+      h('h3', {}, '🎨 Anzeige & Beschriftung'),
+      h('div', { class: 'muted small' }, 'Gilt für die Fachbeschriftung am Regalboden und die Regalnamen. Schieberegler ganz links = automatisch.'),
+      h('div', { class: 'row' }, h('span', { class: 'grow' }, 'Schriftgröße: '), val),
+      rng,
+      h('h4', {}, 'Regalnamen'),
+      h('div', { class: 'chips' },
+        chip('Automatisch', nm === 'auto', () => set('nameMode', 'auto')),
+        chip('Immer oben', nm === 'top', () => set('nameMode', 'top')),
+        chip('Immer seitlich', nm === 'side', () => set('nameMode', 'side'))),
+      h('div', { class: 'muted small' }, 'Automatisch: oben, solange der Name über das Regal passt (am Handy immer seitlich).'),
+      h('h4', {}, 'Seitliche Namen: Leserichtung'),
+      h('div', { class: 'chips' },
+        chip('↑ von unten nach oben', S.settings.nameDir !== 'down', () => set('nameDir', 'up')),
+        chip('↓ von oben nach unten', S.settings.nameDir === 'down', () => set('nameDir', 'down'))),
+      h('h4', {}, 'Seitliche Namen: Ausrichtung'),
+      h('div', { class: 'chips' },
+        chip('unten bündig', S.settings.nameAlign !== 'top', () => set('nameAlign', 'bottom')),
+        chip('oben bündig', S.settings.nameAlign === 'top', () => set('nameAlign', 'top'))));
+  }
+  build();
+  return card;
+}
+
 function viewMore() {
   const root = h('div', { class: 'view' });
   const storage = h('div', { class: 'muted small' }, 'Speicher wird geprüft …');
@@ -2551,7 +2589,7 @@ function viewMore() {
     imp2.value = '';
   });
   root.append(
-    profileCard(), statsCard(), formatsCard(), seriesCard(), genreCard(), dataCard(),
+    profileCard(), labelCard(), statsCard(), formatsCard(), seriesCard(), genreCard(), dataCard(),
     h('div', { class: 'card' }, h('h3', {}, '📐 Maße automatisch'), h('div', { class: 'muted small' }, 'Holt bei Büchern mit ISBN den Verlag und die echten Maße bzw. den Einband (Taschenbuch, Hardcover …) aus dem Internet. Was nicht gefunden wird, behält das Standardmaß des Formats; eigene Anpassungen bleiben unverändert.'), h('button', { class: 'btn', onclick: autoDimsAll }, 'Fehlende Maße ergänzen')),
     h('div', { class: 'card' }, h('h3', {}, '🧹 Doppelte Bücher'), h('div', { class: 'muted small' }, 'Findet Bücher, die mehrfach angelegt sind (gleiche ISBN oder gleicher Titel und Autor:in), und führt sie zusammen.'), h('div', { class: 'row wrap' }, h('button', { class: 'btn', onclick: openDuplicates }, 'Doppelte suchen'), h('button', { class: 'btn', onclick: openPlaceholders }, 'Platzhalter prüfen'))),
     h('div', { class: 'card' },

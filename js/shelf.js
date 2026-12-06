@@ -136,7 +136,15 @@ const isGrid = shelf => shelf.faecher.some(f => f.skip || (f.cs || 1) > 1 || (f.
 
 // Kapazitätsanzeige am Regalboden; bei zu vollem Fach als Knopf (Tipp öffnet die Liste der überstehenden Bücher)
 // Schriftgröße der Fachbeschriftung wächst/schrumpft mit dem Zoom
-const capFont = ppc => Math.max(6, Math.min(11, Math.round(ppc * 0.85 * 2) / 2)) + 'px';
+const capSize = (ppc, own) => own > 0 ? own : Math.max(6, Math.min(11, Math.round(ppc * 0.85 * 2) / 2));
+const boardH = (ppc, own) => Math.max(17, Math.round(capSize(ppc, own) + 8));
+function styleFrame(frame, ppc, ctx) {
+  const fs = capSize(ppc, ctx.labelSize);
+  frame.style.setProperty('--capfs', fs + 'px');
+  frame.style.setProperty('--boardh', boardH(ppc, ctx.labelSize) + 'px');
+  frame.style.setProperty('--namefs', (ctx.labelSize > 0 ? ctx.labelSize + 1 : 12) + 'px');
+}
+const ppc0 = ctx => ctx.ppc;
 function capEl(over, used, f, shelfId, i, ctx) {
   // links „Fach N“, rechts Symbole (🔒 fixiert / ⚠ zu voll); keine Breitenangabe (steht im Tooltip und im Editor)
   const left = h('span', { class: 'cap-l' }, h('span', { class: 'cap-w' }, 'Fach '), String(i + 1), f.nb ? h('span', { class: 'cap-w' }, ' · nicht für Bücher') : null);
@@ -172,7 +180,7 @@ export function renderRegal(shelf, fachBooks, ctx) {
   const cols = Math.max(1, shelf.cols || 1);
   const stair = shelf.faecher.some(f => f.void);
   const frame = h('div', { class: `regal theme-${shelf.theme || 'white'}${stair ? ' stair' : ''}`, dataset: { shelf: shelf.id } });
-  frame.style.setProperty('--capfs', capFont(ppc));
+  styleFrame(frame, ppc, ctx);
   {
     const all = fachBooks.flat();
     frame.append(h('div', { class: 'regal-name' }, h('span', { class: 'rn-a' }, shelf.name), h('span', { class: 'rn-b' }, `${all.length} Bücher, ${all.filter(b => b.read).length} gelesen`)));
@@ -183,7 +191,7 @@ export function renderRegal(shelf, fachBooks, ctx) {
     for (let i = start; i < Math.min(start + cols, shelf.faecher.length); i++) {
       const f = shelf.faecher[i];
       if (f.void) {
-        row.append(h('div', { class: 'fach void', style: { width: f.w * ppc + 'px' } }, h('div', { style: { height: f.h * ppc + 17 + 'px' } })));
+        row.append(h('div', { class: 'fach void', style: { width: f.w * ppc + 'px' } }, h('div', { style: { height: f.h * ppc + boardH(ppc, ctx.labelSize) + 'px' } })));
         continue;
       }
       const list = f.nb ? [] : (fachBooks[i] || []);
@@ -213,10 +221,10 @@ export function defaultColor(b) {
 
 // Tabellen-Regal: Spalten/Zeilen mit verbundenen und ausgegrauten Feldern (wie Zellen in einer Word-Tabelle)
 function renderGrid(shelf, fachBooks, ctx) {
-  const ppc = ctx.ppc, BOARD = 17;
+  const ppc = ctx.ppc, BOARD = boardH(ppc0(ctx), ctx.labelSize);
   const { cols, rows, colW, rowH } = gridDims(shelf);
   const frame = h('div', { class: `regal theme-${shelf.theme || 'white'} stair gridded`, dataset: { shelf: shelf.id } });
-  frame.style.setProperty('--capfs', capFont(ppc));
+  styleFrame(frame, ppc, ctx);
   const all = fachBooks.flat();
   frame.append(h('div', { class: 'regal-name' }, h('span', { class: 'rn-a' }, shelf.name), h('span', { class: 'rn-b' }, `${all.length} Bücher, ${all.filter(b => b.read).length} gelesen`)));
   const body = h('div', { class: 'regal-grid', style: {

@@ -224,3 +224,8 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 
 ## v1.30.2
 - **Fachbeschriftung skaliert mit dem Zoom:** Die Schriftgröße am Regalboden folgt jetzt dem Zoom (ca. 6–11 px), dadurch gibt es auch bei kleinem Zoom keinen Zeilenumbruch mehr. Ab einer schmalen Fachbreite (relativ zur Schrift) bleibt nur die Nummer stehen.
+
+## v1.31.0
+- **„Mehr“ heißt jetzt „Optionen“** (Tab unten und Titel).
+- **Neu: Optionen → 🎨 Anzeige & Beschriftung:** Schriftgröße der Beschriftungen (Fachbeschriftung am Regalboden und Regalnamen) per Schieberegler (ganz links = automatisch, folgt dem Zoom; Regalboden wird bei großer Schrift höher). Regalnamen: automatisch / immer oben / immer seitlich. Für seitliche Namen: Leserichtung (von unten nach oben oder von oben nach unten) und Ausrichtung (unten oder oben bündig). Die Einstellungen sind Teil der Profil-Einstellungen (im Backup).
+- **Seitliche Regalnamen** stehen jetzt in einer Zeile („Name · Anzahl“) und brechen nur um, wenn das Regal dafür zu niedrig ist. Am Handy (schmaler Bildschirm) bleiben die Namen im Automatik-Modus seitlich.
