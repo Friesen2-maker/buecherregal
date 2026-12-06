@@ -290,6 +290,15 @@ function ctx(extra = {}) {
 }
 const chip = (label, on, fn) => h('button', { class: 'chip' + (on ? ' on' : ''), onclick: fn }, label);
 
+// Regalnamen: passt ein Name nicht mehr über sein Regal (z. B. kleiner Zoom), stehen alle Namen hochkant seitlich wie auf dem Handy
+function fitNames(wall) {
+  if (!wall.isConnected) return;
+  wall.classList.remove('side-names');
+  const bad = [...wall.querySelectorAll('.regal')].some(r => { const n = r.querySelector('.regal-name'); return n && n.scrollWidth > r.offsetWidth + 18; });
+  wall.classList.toggle('side-names', bad);
+}
+window.addEventListener('resize', () => { const w = document.querySelector('.wall'); if (w) fitNames(w); });
+
 function render() {
   const main = $('#main');
   const prevScroll = main.scrollTop;
@@ -523,9 +532,10 @@ function viewRegal() {
   };
   refreshWall();
   if (S.rq.trim()) doSearch();
-  wallRefresh = refreshWall;
+  wallRefresh = () => { refreshWall(); requestAnimationFrame(() => fitNames(wall)); };
   wall.addEventListener('click', onShelfClick);
   root.append(wall);
+  requestAnimationFrame(() => fitNames(wall));
 
   const st = stackBooks();
   const stackBox = h('div', { class: 'stack' + (S.sortMode && S.selected ? ' drop' : '') },

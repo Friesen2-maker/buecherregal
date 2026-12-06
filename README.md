@@ -217,3 +217,10 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 
 ## v1.30.0
 - **Drei Zustände pro Regalfeld** (Regal bearbeiten): „Fach für Bücher“, „Fach, nicht für Bücher“ und „Nicht vorhanden“. Ein Fach „nicht für Bücher“ bleibt im Regal sichtbar (schraffiert, Beschriftung „Fach N · nicht für Bücher“), nimmt aber keine Bücher an: Auto-Sortierung, Ziehen/Ablegen, Import und Fixierung überspringen es, die Fachnummern bleiben gleich. „Nicht vorhanden“ ist die bisherige Leerfläche (z. B. oberes Dreieck der Stufe). Bisher ausgegraute Felder bleiben „Nicht vorhanden“ – echte, nur nicht genutzte Fächer bitte einmal auf „nicht für Bücher“ umstellen. Bücher, die noch in einem so umgestellten Fach stehen, kommen beim Speichern auf den Stapel.
+
+## v1.30.1
+- **Regalboden-Beschriftung:** „Fach N“ steht links, 🔒 / ⚠ rechts, ohne Zeilenumbruch und ohne Breitenangabe (die steht im Tooltip und im Editor). Bei sehr schmalen Fächern bleibt nur die Nummer.
+- **Regalnamen bei Zoom:** Passt ein Name nicht mehr über sein Regal (z. B. kleiner Zoom), stehen alle Namen automatisch hochkant links neben dem Regal wie auf dem Handy, damit sie sich nicht überlappen.
+
+## v1.30.2
+- **Fachbeschriftung skaliert mit dem Zoom:** Die Schriftgröße am Regalboden folgt jetzt dem Zoom (ca. 6–11 px), dadurch gibt es auch bei kleinem Zoom keinen Zeilenumbruch mehr. Ab einer schmalen Fachbreite (relativ zur Schrift) bleibt nur die Nummer stehen.

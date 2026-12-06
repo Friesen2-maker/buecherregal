@@ -135,12 +135,17 @@ export function gridDims(shelf) {
 const isGrid = shelf => shelf.faecher.some(f => f.skip || (f.cs || 1) > 1 || (f.rs || 1) > 1);
 
 // Kapazitätsanzeige am Regalboden; bei zu vollem Fach als Knopf (Tipp öffnet die Liste der überstehenden Bücher)
+// Schriftgröße der Fachbeschriftung wächst/schrumpft mit dem Zoom
+const capFont = ppc => Math.max(6, Math.min(11, Math.round(ppc * 0.85 * 2) / 2)) + 'px';
 function capEl(over, used, f, shelfId, i, ctx) {
-  const txt = f.nb ? `Fach ${i + 1} · nicht für Bücher` : (over ? '⚠ ' : '') + (ctx?.locked?.has(shelfId + ':' + i) ? '🔒 ' : '') + `Fach ${i + 1} · ${fmtCm(f.w)} cm`;
-  const tip = `${fmtCm(used)} / ${fmtCm(f.w)} cm belegt`;
+  // links „Fach N“, rechts Symbole (🔒 fixiert / ⚠ zu voll); keine Breitenangabe (steht im Tooltip und im Editor)
+  const left = h('span', { class: 'cap-l' }, h('span', { class: 'cap-w' }, 'Fach '), String(i + 1), f.nb ? h('span', { class: 'cap-w' }, ' · nicht für Bücher') : null);
+  const locked = !f.nb && ctx?.locked?.has(shelfId + ':' + i);
+  const right = h('span', { class: 'cap-r' }, (over ? '⚠' : '') + (locked ? '🔒' : ''));
+  const tip = f.nb ? `Fach ${i + 1}: nicht für Bücher` : `${fmtCm(used)} / ${fmtCm(f.w)} cm belegt`;
   return over
-    ? h('button', { type: 'button', class: 'cap cap-warn', title: tip, dataset: { shelf: shelfId, fach: i }, 'aria-label': 'Fach zu voll – Details anzeigen' }, txt)
-    : h('span', { class: 'cap', title: tip }, txt);
+    ? h('button', { type: 'button', class: 'cap cap-warn', title: tip, dataset: { shelf: shelfId, fach: i }, 'aria-label': 'Fach zu voll – Details anzeigen' }, left, right)
+    : h('span', { class: 'cap', title: tip }, left, right);
 }
 
 function fachEl(shelf, f, i, fachBooks, ctx, wPx, hCm, extra) {
@@ -167,6 +172,7 @@ export function renderRegal(shelf, fachBooks, ctx) {
   const cols = Math.max(1, shelf.cols || 1);
   const stair = shelf.faecher.some(f => f.void);
   const frame = h('div', { class: `regal theme-${shelf.theme || 'white'}${stair ? ' stair' : ''}`, dataset: { shelf: shelf.id } });
+  frame.style.setProperty('--capfs', capFont(ppc));
   {
     const all = fachBooks.flat();
     frame.append(h('div', { class: 'regal-name' }, h('span', { class: 'rn-a' }, shelf.name), h('span', { class: 'rn-b' }, `${all.length} Bücher, ${all.filter(b => b.read).length} gelesen`)));
@@ -210,6 +216,7 @@ function renderGrid(shelf, fachBooks, ctx) {
   const ppc = ctx.ppc, BOARD = 17;
   const { cols, rows, colW, rowH } = gridDims(shelf);
   const frame = h('div', { class: `regal theme-${shelf.theme || 'white'} stair gridded`, dataset: { shelf: shelf.id } });
+  frame.style.setProperty('--capfs', capFont(ppc));
   const all = fachBooks.flat();
   frame.append(h('div', { class: 'regal-name' }, h('span', { class: 'rn-a' }, shelf.name), h('span', { class: 'rn-b' }, `${all.length} Bücher, ${all.filter(b => b.read).length} gelesen`)));
   const body = h('div', { class: 'regal-grid', style: {
