@@ -2323,8 +2323,14 @@ function viewMore() {
       h('div', { class: 'row wrap' },
         h('span', { class: 'muted small' }, 'Installierte Version: ' + VERSION),
         h('button', { class: 'btn small', onclick: async () => {
-          try { (await navigator.serviceWorker?.getRegistrations?.() || []).forEach(r => r.unregister()); (await caches.keys()).filter(k => k.startsWith('buecherregal-v')).forEach(k => caches.delete(k)); } catch { /* egal */ }
-          toast('Cache geleert – App wird neu geladen …'); setTimeout(() => location.reload(), 600);
+          toast('Lade neue Version …', 8000);
+          try {
+            await Promise.all((await navigator.serviceWorker?.getRegistrations?.() || []).map(r => r.unregister()));
+            await Promise.all((await caches.keys()).filter(k => k.startsWith('buecherregal-v')).map(k => caches.delete(k)));
+            // Browser-Zwischenspeicher umgehen (GitHub Pages liefert Dateien sonst bis zu 10 Min. alt aus)
+            await Promise.all(['./', './index.html', './style.css', './sw.js', './manifest.webmanifest', ...['app', 'util', 'db', 'ui', 'geom', 'meta', 'scan', 'shelf', 'sort', 'crop', 'version', 'intro', 'ocr', 'profiles'].map(f => `./js/${f}.js`)].map(u => fetch(u, { cache: 'reload' }).catch(() => {})));
+          } catch { /* egal */ }
+          location.reload();
         } }, '⟳ Update erzwingen')),
       h('div', { class: 'muted small' }, `CLYDS Bücherregal ${VERSION}. Buchdaten: Google Books / Open Library. Leseproben öffnen die Seite bei Thalia oder Amazon.`)));
   return root;

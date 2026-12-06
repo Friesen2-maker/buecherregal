@@ -1,7 +1,7 @@
 // Service Worker: App funktioniert offline und verbraucht möglichst wenig Datenvolumen.
 // - App-Dateien: erst Cache (versioniert; neue Version wird nur bei geänderter sw.js einmalig geladen)
 // - Texterkennung (vendor/ocr, ca. 7 MB) und fremde Cover-Bilder: eigener, versionsunabhängiger Cache -> bleiben bei Updates erhalten
-const CACHE = 'buecherregal-v1.24.1';
+const CACHE = 'buecherregal-v1.24.2';
 const OCR_CACHE = 'buecherregal-ocr';
 const IMG_CACHE = 'buecherregal-img';
 const IMG_MAX = 150;
@@ -14,7 +14,7 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {

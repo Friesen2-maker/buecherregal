@@ -164,3 +164,6 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 
 ## v1.24.1
 - Kopfzeile: „CLYDS Bücherregal“ und „Bibliothek von …“ stehen jetzt auf einer gemeinsamen Grundlinie; der Titel sitzt 1 px höher zum C. Gemessen mit Roboto (Android-Schrift) und Inter am PC, nicht auf dem Handy.
+
+## v1.24.2
+- Update-Sicherheit: Der Service Worker lädt neue App-Dateien jetzt am Browser-Zwischenspeicher vorbei (sonst konnten bis zu 10 Min. alte Dateien von GitHub Pages unter dem neuen Versionsnamen landen). „Update erzwingen“ wartet jetzt, bis Cache und Service Worker wirklich gelöscht sind, und holt die Dateien frisch, bevor es neu lädt.
