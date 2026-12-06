@@ -141,3 +141,16 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 
 ## v1.22.3
 - Buch-Dialog: unter der ISBN stehen Links „AbeBooks / Thalia / Goodreads / Amazon". Sie öffnen die Buchseite zur ISBN im Browser (die App liest dort nichts aus). Auch in der Meldung „keine Angaben gefunden" statt des einzelnen Amazon-Links.
+
+## v1.23.0
+- **Autor:innen-Suche erweitert** (Bücher → Autor:innen → Name): Sprachauswahl Deutsch / Englisch / Alle, Haken „auch Bücher anzeigen, die ich schon habe" (vorhandene sind mit „✓ im Bestand" markiert, andere Ausgaben eines vorhandenen Titels – z. B. die deutsche – mit „gleicher Titel im Bestand"), Anzeige mit Sprache, Jahr und ISBN. Bis zu 60 Treffer statt 8.
+- Pro Buch im Bestand: „🇩🇪 Deutsche Ausgabe suchen" (Google Books, gleicher Titel). Übersetzungen mit anderem Titel findet das nicht – dafür die Sprache „Deutsch" in der Autor:innen-Suche nutzen.
+- Shop-Links (Amazon, Thalia, AbeBooks, Goodreads) für die Autor:in. Die App liest die Shops nicht aus, sie öffnen im Browser.
+
+## v1.23.1
+- Suche im Bücher-Tab und Autor:innen-Liste unabhängig von der Schreibweise der Initialen: „H.D. Carlton", „H. D. Carlton" und „hd carlton" werden gleich behandelt. Vorher fand die Suche nach „h.d." nur die Bücher, bei denen der Name genau so geschrieben war, und die Autor:innen-Liste führte beide Schreibweisen getrennt.
+
+## v1.23.2 (Gesamttest)
+- **Kopfzeile auf schmalen Handys (360 px und kleiner) repariert:** Seit v1.22.0 war die Seite im Regal-Tab um ca. 20 px zu breit (wackelte seitlich, Tab „Regal" angeschnitten). „Bibliothek von …" bricht jetzt in zwei Zeilen um und wird bei Platzmangel gekürzt. Geprüft bei 320, 360 und 412 px.
+- **ISBN-Suche offline:** Ohne Netz kam fälschlich „Mobilfunk-Abfrage abgelehnt, bitte im WLAN". Jetzt: „Die Buchdatenbanken sind gerade nicht erreichbar (kein Netz …)".
+- Geprüft (PC, Handy-Viewport mit Touch-Ereignissen): Buch anlegen/bearbeiten/löschen, Import (Datei), Backup (Download und Einspielen), Profile und „In Profil geben", Doppelte zusammenführen, Wunschzettel, Fotos aus der Galerie, Verleihen, Suche, Filter, Sortieren per Antippen und per Ziehen, Offline-Betrieb mit Service Worker, Mobilfunk-Nachfrage, Zurück-Taste bei Dialogen, kein seitliches Überlaufen in allen Tabs und Dialogen.

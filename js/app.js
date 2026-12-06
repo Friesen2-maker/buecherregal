@@ -3,7 +3,7 @@ import { VERSION } from './version.js';
 import { h, setChildren, uid, clamp, fmtCm, num, normalizeIsbn, thaliaUrl, amazonUrl, amazonReviewsUrl, avgColor, blobToDataURL, dataURLToBlob, byOrder } from './util.js';
 import { db, putBookInto, photosOfBooks } from './db.js';
 import { toast, toastKeep, sheet, confirmDlg } from './ui.js';
-import { lookupIsbn, isbn13to10, fetchCoverBlob, searchBook, searchAuthor, searchSeries, bestCover, coverChoices, setNetGuard } from './meta.js';
+import { lookupIsbn, isbn13to10, fetchCoverBlob, searchBook, searchAuthor, searchEditions, searchSeries, bestCover, coverChoices, setNetGuard } from './meta.js';
 import { scanBarcode, scannerSupported } from './scan.js';
 import { readIsbnsFromPhoto } from './ocr.js';
 import { playIntro } from './intro.js';
@@ -715,7 +715,8 @@ function viewBooks() {
       if (S.statusFilter === 'digital' && !isDigital(b)) return false;
       if (S.statusFilter === 'print' && (isDigital(b) || isAway(b))) return false;
       if (!ql) return true;
-      return [b.title, b.authors, b.series, b.isbn, b.genre, b.publisher].some(x => (x || '').toLowerCase().includes(ql));
+      const qk = spellKey(ql);
+      return [b.title, b.authors, b.series, b.isbn, b.genre, b.publisher].some(x => (x || '').toLowerCase().includes(ql) || (qk && spellKey(x).includes(qk)));
     });
     arr.sort((a, b) => S.listSort === 'rating' ? (b.rating || 0) - (a.rating || 0) || cmpDe(a.title, b.title) : S.listSort === 'added' ? b.added - a.added : S.listSort === 'author' ? cmpDe(a.authors, b.authors) || cmpDe(a.title, b.title) : cmpDe(a.title, b.title));
     count.textContent = `${arr.length} von ${S.books.length} Büchern`;
@@ -749,11 +750,14 @@ function viewBooks() {
   return root;
 }
 
+// Schreibweisen vergleichen: "H.D. Carlton" = "H. D. Carlton" = "hd carlton"
+const spellKey = s => String(s || '').toLowerCase().replace(/[.\-_'’,]+/g, ' ').replace(/\s+/g, ' ').trim()
+  .replace(/\b([a-zäöü]) (?=[a-zäöü]\b)/g, '$1').replace(/\b([a-zäöü]) (?=[a-zäöü]\b)/g, '$1');
 const firstAuthor = b => (b.authors || '').split(/,|;| und | & /)[0].trim();
 
 function openAuthors() {
   const map = new Map();
-  S.books.forEach(b => { const a = firstAuthor(b); if (!a) return; const k = a.toLowerCase(); const e = map.get(k) || { name: a, n: 0 }; e.n++; map.set(k, e); });
+  S.books.forEach(b => { const a = firstAuthor(b); if (!a) return; const k = spellKey(a); const e = map.get(k) || { name: a, n: 0 }; e.n++; map.set(k, e); });
   const arr = [...map.values()].sort((a, b) => b.n - a.n || cmpDe(a.name, b.name));
   const body = h('div', { class: 'col' },
     arr.length ? arr.map(a => h('button', { class: 'btn', onclick: () => { s.close(); authorSheet(a.name); } }, `${a.name} · ${a.n}`)) : h('div', { class: 'hint' }, 'Noch keine Autor:innen erfasst.'));
@@ -761,26 +765,53 @@ function openAuthors() {
 }
 
 function authorSheet(name) {
-  const own = S.books.filter(b => firstAuthor(b).toLowerCase() === name.toLowerCase()).sort((a, b) => cmpDe(a.series, b.series) || (a.seriesNo || 0) - (b.seriesNo || 0) || cmpDe(a.title, b.title));
+  const own = S.books.filter(b => spellKey(firstAuthor(b)) === spellKey(name)).sort((a, b) => cmpDe(a.series, b.series) || (a.seriesNo || 0) - (b.seriesNo || 0) || cmpDe(a.title, b.title));
   const res = h('div', { class: 'col' });
   const norm = x => (x || '').toLowerCase().replace(/[^a-z0-9äöüß]+/g, ' ').trim();
+  const owned = r => S.books.some(b => b.isbn && b.isbn === r.isbn);
+  const sameTitle = r => !owned(r) && S.books.some(b => norm(b.title) === norm(r.title));
+  const opt = { lang: S.settings.authLang || 'de', showOwned: !!S.settings.authShowOwned };
+  const LANG = { de: 'Deutsch', en: 'Englisch', all: 'Alle' };
+  const q = encodeURIComponent(name);
+  const shops = [['Amazon', 'https://www.amazon.de/s?i=stripbooks&k=' + q], ['Thalia', 'https://www.thalia.de/suche?sq=' + q],
+    ['AbeBooks', 'https://www.abebooks.de/servlet/SearchResults?an=' + q], ['Goodreads', 'https://www.goodreads.com/search?q=' + q]];
+  const wishBtn = r => h('button', { class: 'btn small', onclick: async e => {
+    if (S.wishes.some(w => normalizeIsbn(w.isbn) === r.isbn)) { toast('Steht schon auf dem Wunschzettel.'); return; }
+    S.wishes.unshift({ ...newWish(), title: r.title, authors: r.authors, isbn: r.isbn, coverUrl: r.coverUrl }); await saveWishes(); e.target.disabled = true; e.target.textContent = '✓'; toast('→ Wunschzettel');
+  } }, '+ Wunsch');
+  const rowFor = r => h('div', { class: 'row wrap' },
+    h('div', { style: { flex: '1' } }, h('b', {}, r.title),
+      h('div', { class: 'small muted' }, [r.lang ? r.lang.toUpperCase() : '', r.year, r.pages ? r.pages + ' S.' : '', 'ISBN ' + r.isbn, owned(r) ? '✓ im Bestand' : sameTitle(r) ? 'gleicher Titel im Bestand (andere Ausgabe)' : ''].filter(Boolean).join(' · '))),
+    owned(r) ? null : wishBtn(r));
+  const langRow = h('div', { class: 'chips' });
+  const drawLang = () => setChildren(langRow, ...Object.entries(LANG).map(([k, t]) => chip(t, opt.lang === k, () => { opt.lang = k; S.settings.authLang = k; saveSettings(); drawLang(); })));
+  drawLang();
   const body = h('div', { class: 'col' },
     h('div', { class: 'muted small' }, `${own.length} Bücher von ${name} im Bestand`),
-    own.map(b => h('button', { class: 'brow', onclick: () => { s.close(); openBook(b.id); } },
-      h('div', { class: 'brow-t' }, h('div', { class: 'brow-title' }, b.title), h('div', { class: 'small muted' }, [b.series ? `${b.series}${b.seriesNo ? ' #' + b.seriesNo : ''}` : '', b.read ? '✓ gelesen' : 'ungelesen', stars(b.rating)].filter(Boolean).join(' · '))))),
+    own.map(b => h('div', { class: 'col' },
+      h('button', { class: 'brow', onclick: () => { s.close(); openBook(b.id); } },
+        h('div', { class: 'brow-t' }, h('div', { class: 'brow-title' }, b.title), h('div', { class: 'small muted' }, [b.series ? `${b.series}${b.seriesNo ? ' #' + b.seriesNo : ''}` : '', b.read ? '✓ gelesen' : 'ungelesen', stars(b.rating)].filter(Boolean).join(' · ')))),
+      h('button', { class: 'btn small', onclick: async ev => {
+        ev.target.disabled = true; res.replaceChildren(h('div', { class: 'muted small' }, `Suche deutsche Ausgabe von „${b.title}“ …`));
+        const list = (await searchEditions(b.title, b.authors, 'de')).filter(r => r.isbn !== b.isbn);
+        res.replaceChildren(h('div', { class: 'muted small' }, `Deutsche Ausgaben von „${b.title}“ (gleicher Titel laut Google Books):`),
+          list.length ? list.map(rowFor) : h('div', { class: 'hint' }, 'Nichts gefunden. Übersetzungen haben oft einen anderen Titel – dann hilft die Liste der deutschen Titel dieser Autor:in unten (Sprache „Deutsch“) oder die Shop-Links.'));
+        ev.target.disabled = false;
+      } }, '🇩🇪 Deutsche Ausgabe suchen'))),
+    h('h3', {}, 'Weitere Bücher suchen'),
+    h('div', { class: 'muted small' }, 'Sprache:'), langRow,
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: opt.showOwned, onchange: e => { opt.showOwned = e.target.checked; S.settings.authShowOwned = opt.showOwned; saveSettings(); } }), ' auch Bücher anzeigen, die ich schon habe'),
     h('button', { class: 'btn primary', onclick: async ev => {
       ev.target.disabled = true; res.replaceChildren(h('div', { class: 'muted small' }, 'Suche läuft …'));
-      const list = (await searchAuthor(name)).filter(r => !S.books.some(b => b.isbn === r.isbn || norm(b.title) === norm(r.title)));
-      if (!list.length) { res.replaceChildren(h('div', { class: 'hint' }, 'Nichts Neues gefunden (oder keine Internetverbindung).')); ev.target.disabled = false; return; }
-      res.replaceChildren(h('div', { class: 'muted small' }, 'Weitere Titel laut Google Books (nicht vollständig, evtl. andere Ausgaben):'),
-        ...list.map(r => h('div', { class: 'row wrap' },
-          h('div', { style: { flex: '1' } }, h('b', {}, r.title), h('div', { class: 'small muted' }, [r.year, r.pages ? r.pages + ' S.' : ''].filter(Boolean).join(' · '))),
-          h('button', { class: 'btn small', onclick: async e => {
-            if (S.wishes.some(w => normalizeIsbn(w.isbn) === r.isbn)) { toast('Steht schon auf dem Wunschzettel.'); return; }
-            S.wishes.unshift({ ...newWish(), title: r.title, authors: r.authors, isbn: r.isbn, coverUrl: r.coverUrl }); await saveWishes(); e.target.disabled = true; e.target.textContent = '✓'; toast('→ Wunschzettel');
-          } }, '+ Wunsch'))));
+      const all = await searchAuthor(name, opt.lang);
+      const list = opt.showOwned ? all : all.filter(r => !owned(r));
+      if (!list.length) { res.replaceChildren(h('div', { class: 'hint' }, all.length ? 'Alle gefundenen Bücher sind schon im Bestand (Haken oben setzen, um sie trotzdem zu sehen).' : 'Nichts gefunden (oder keine Internetverbindung).')); ev.target.disabled = false; return; }
+      res.replaceChildren(h('div', { class: 'muted small' }, `${list.length} Treffer (${LANG[opt.lang]}) laut Google Books – nicht vollständig, evtl. andere Ausgaben:`), ...list.map(rowFor));
       ev.target.disabled = false;
-    } }, `🔎 Weitere Bücher von ${name} suchen`),
+    } }, `🔎 Bücher von ${name} suchen`),
+    h('h3', {}, 'In Shops nachsehen'),
+    h('div', { class: 'row wrap' }, ...shops.map(([t, u]) => h('a', { class: 'btn small', href: u, target: '_blank', rel: 'noopener' }, t))),
+    h('div', { class: 'muted small' }, 'Die Shops öffnen sich im Browser und suchen nach dem Namen; die Sprache lässt sich dort filtern. Die App kann Shop-Seiten nicht selbst auslesen.'),
     res);
   const s = sheet({ title: name, body });
 }
