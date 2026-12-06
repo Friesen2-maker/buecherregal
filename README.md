@@ -113,3 +113,20 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 
 ## v1.19.1
 - Untere Leiste: neue Tabs „🎧 Hörbuch“ und „📱 E-Book“ (öffnen die Bücherliste mit dem passenden Filter). Die entsprechenden Knöpfe im Regal-Tab entfallen.
+
+## v1.19.2
+- Bücher, die über den Regalrahmen hinausragen, sind rot gestrichelt markiert, das Fach hat einen roten Rand. Tipp auf „⚠ x / y cm“ öffnet eine Liste mit Aktionen (Öffnen, ins nächste freie Fach, auf den Stapel).
+- Kopfzeile: „LYDS“ näher am C.
+
+## v1.20.0
+- Regal-Tab: Regale einzeln an-/abwählbar (☑/☐), es werden nur die gewählten angezeigt. „Alle“ wählt alle. Die Auswahl bleibt gespeichert; mindestens ein Regal bleibt sichtbar.
+
+## v1.21.0
+- Liegende Bücher: im Buch-Dialog „▬ Liegend (gestapelt)“. Direkt aufeinanderfolgende liegende Bücher eines Fachs bilden einen Stapel (Reihenfolge von unten nach oben); der Stapel braucht Fachbreite = längstes Buch und Höhe = Summe der Dicken. Zu hoher Stapel wird rot gestrichelt markiert. Die Auto-Sortierung lässt liegende Bücher aus. Im Listen-Import: `"flat": true`.
+
+## v1.21.1
+- Ziehen im Sortiermodus ändert die Lage: Ablegen auf dem Regalboden oder auf einem liegenden Buch macht das Buch liegend (waagerechter Strich zeigt die Stelle), Ablegen neben einem stehenden Buch oder an der Wand macht es wieder stehend.
+
+## v1.22.0
+- **Fach nach Foto sortieren** („📷 Foto" im Regal-Tab): Regal und Fach wählen, Foto vom Fach auswählen (Kamera/Galerie) und die Bücher in der Reihenfolge des Fotos antippen. „Übernehmen" speichert die Reihenfolge. Das Foto wird nicht gespeichert, es gibt keine automatische Texterkennung.
+- Kopfzeile: C näher am „LYDS", „LYDS Bücherregal" bricht nicht mehr um.

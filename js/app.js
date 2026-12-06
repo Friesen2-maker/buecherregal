@@ -8,7 +8,7 @@ import { scanBarcode, scannerSupported } from './scan.js';
 import { readIsbnsFromPhoto } from './ocr.js';
 import { playIntro } from './intro.js';
 import { openCropper } from './crop.js';
-import { renderRegal, MODES, footprint, fachUsed, defaultColor, noFach, gridDims } from './shelf.js';
+import { renderRegal, MODES, footprint, fachUsed, flatRuns, defaultColor, noFach, gridDims } from './shelf.js';
 import { autoSort } from './sort.js';
 import { profiles, activeProfile, switchProfile, addProfile, renameProfile, deleteProfile } from './profiles.js';
 
@@ -86,7 +86,7 @@ function starRow(val, onPick) {
 // CLYDS-Emblem (C aus drei offenen Bögen) für die Kopfzeile
 const LOGO_SVG = (() => {
   const arc = (r, a) => { const x = (r * Math.cos(a * Math.PI / 180)).toFixed(1), y = (r * Math.sin(a * Math.PI / 180)).toFixed(1); return `<path d="M${x} ${-y}A${r} ${r} 0 1 0 ${x} ${y}"/>`; };
-  return '<svg class="brand-c" viewBox="-34 -34 68 68" aria-label="CLYDS" role="img"><defs><linearGradient id="bcg" gradientUnits="userSpaceOnUse" x1="-34" y1="0" x2="34" y2="0"><stop offset="0" stop-color="#ff1f8f"/><stop offset="1" stop-color="#7a2cf0"/></linearGradient></defs>'
+  return '<svg class="brand-c" viewBox="-33 -34 58 68" aria-label="CLYDS" role="img"><defs><linearGradient id="bcg" gradientUnits="userSpaceOnUse" x1="-34" y1="0" x2="34" y2="0"><stop offset="0" stop-color="#ff1f8f"/><stop offset="1" stop-color="#7a2cf0"/></linearGradient></defs>'
     + '<g fill="none" stroke="url(#bcg)" stroke-width="7" stroke-linecap="round">' + arc(28, 50) + arc(19, 42) + arc(10, 30) + '</g></svg>';
 })();
 const PRESETS = [
@@ -353,6 +353,52 @@ function whereIs(b) {
   return `${sh.name} · Reihe ${row}${(sh.cols || 1) > 1 ? ', Spalte ' + (b.fach % sh.cols + 1) : ''} · Position ${list.indexOf(b) + 1} von ${list.length}`;
 }
 
+// Liste der Bücher, die über den Regalrahmen hinausragen
+function openOverflow(shelfId, fachIdx) {
+  const sh = shelfById(shelfId);
+  if (!sh) return;
+  const f = sh.faecher[fachIdx];
+  const list = fachLists(sh)[fachIdx] || [];
+  let run = 0; const clipped = [];
+  flatRuns(list).forEach(r => { run += r.flat ? Math.max(...r.books.map(b => b.heightCm)) : footprint(r.books[0], 'spine'); if (run > f.w + 0.01) clipped.push(...r.books); });
+  const used = fachUsed(list, 'spine');
+  const nextFree = () => {
+    const ls = fachLists(sh);
+    for (let i = 0; i < sh.faecher.length; i++) if (i !== fachIdx && !noFach(sh.faecher[i]) && fachUsed(ls[i] || [], 'spine') + 3 <= sh.faecher[i].w) return i;
+    return -1;
+  };
+  const rows = clipped.map(b => {
+    const nf = nextFree();
+    return h('div', { class: 'ovf-row' },
+      h('div', { class: 'ovf-t' }, h('b', {}, b.title || '?'), h('small', {}, `${fmtCm(footprint(b, 'spine'))} cm Rückenbreite`)),
+      h('div', { class: 'row wrap' },
+        h('button', { class: 'btn small', onclick: () => { s.close(); openBook(b.id); } }, 'Öffnen'),
+        nf >= 0 ? h('button', { class: 'btn small', onclick: async () => { await placeBook(b.id, sh.id, nf, null); s.close(); render(); toast(`→ Fach ${nf + 1}`); } }, `→ Fach ${nf + 1}`) : null,
+        h('button', { class: 'btn small', onclick: async () => { await placeBook(b.id, null, null); s.close(); render(); toast('→ Stapel'); } }, '→ Stapel')));
+  });
+  const s = sheet({
+    title: `Fach ${fachIdx + 1}: ${fmtCm(used)} / ${fmtCm(f.w)} cm`,
+    body: h('div', {},
+      h('p', { class: 'small' }, `Das Fach ist ${fmtCm(used - f.w)} cm zu voll. Diese Bücher ragen über den Regalrahmen hinaus und sind nur teilweise sichtbar:`),
+      ...rows,
+      h('p', { class: 'muted small' }, 'Passen die Bücher im echten Regal trotzdem, stimmt vermutlich die Fachbreite oder die Buchdicke nicht – prüfe beides (Regal bearbeiten bzw. „📐 Größe anpassen“).')),
+  });
+}
+
+// Mehrfachauswahl der Regale: shelfIds (Liste) hat Vorrang, sonst shelfId / 'all'
+function visibleShelfIds() {
+  if (S.settings.shelfId === 'all') return S.shelves.map(x => x.id);
+  const ids = (S.settings.shelfIds || []).filter(id => shelfById(id));
+  return ids.length ? ids : [shelfById(S.settings.shelfId)?.id || S.shelves[0]?.id].filter(Boolean);
+}
+function setVisibleShelves(ids) {
+  ids = ids.filter(id => shelfById(id));
+  if (!ids.length) ids = [S.shelves[0]?.id].filter(Boolean);
+  S.settings.shelfIds = ids;
+  S.settings.shelfId = ids.length === S.shelves.length && ids.length > 1 ? 'all' : ids[0];
+  saveSettings();
+}
+
 function viewRegal() {
   const root = h('div', { class: 'view' + (S.sortMode ? ' sorting-view' : '') });
   const seg = h('div', { class: 'seg' }, ['spine', 'edge', 'cover'].map(k =>
@@ -364,6 +410,7 @@ function viewRegal() {
     seg,
     h('button', { class: 'btn' + (S.sortMode ? ' primary' : ''), onclick: () => { S.sortMode = !S.sortMode; S.fitMode = false; S.selected = null; render(); } }, S.sortMode ? '✔ Fertig' : '↕ Sortieren'),
     h('button', { class: 'btn', onclick: openAutoSort }, '⚡ Auto'),
+    h('button', { class: 'btn', onclick: openPhotoSort }, '📷 Foto'),
     h('button', { class: 'btn' + (S.fitMode ? ' primary' : ''), onclick: () => { S.fitMode = !S.fitMode; S.sortMode = false; S.selected = null; render(); } }, S.fitMode ? '✔ Fertig' : '📐 Größe anpassen'),
     h('label', { class: 'zoom' }, '🔍', zoom)));
 
@@ -390,7 +437,7 @@ function viewRegal() {
   const rinfo = h('div', { class: 'rinfo' });
   const pickFound = b => {
     S.foundId = b.id;
-    if (b.shelfId && shelfById(b.shelfId) && S.settings.shelfId !== 'all') S.settings.shelfId = b.shelfId;
+    if (b.shelfId && shelfById(b.shelfId) && !visibleShelfIds().includes(b.shelfId)) setVisibleShelves([...visibleShelfIds(), b.shelfId]);
     refreshWall(); chipsRefresh();
     const idx = fachOrder(b), i = idx.indexOf(b);
     const prev = b.shelfId ? idx[i - 1] : null, next = b.shelfId ? idx[i + 1] : null;
@@ -416,8 +463,11 @@ function viewRegal() {
   qin.addEventListener('keydown', e => { if (e.key === 'Enter') { const h0 = searchShelf(qin.value).hits[0]; if (h0) { pickFound(h0); qin.blur(); } } });
   const chipsEl = h('div', { class: 'chips' });
   const chipsRefresh = () => chipsEl.replaceChildren(
-    ...S.shelves.map(sh => chip(sh.name, S.settings.shelfId === sh.id, () => { S.settings.shelfId = sh.id; saveSettings(); render(); })),
-    chip('Alle', S.settings.shelfId === 'all', () => { S.settings.shelfId = 'all'; saveSettings(); render(); }));
+    ...S.shelves.map(sh => chip((visibleShelfIds().includes(sh.id) ? '☑ ' : '☐ ') + sh.name, visibleShelfIds().includes(sh.id), () => {
+      const cur = visibleShelfIds();
+      setVisibleShelves(cur.includes(sh.id) ? cur.filter(i => i !== sh.id) : [...cur, sh.id]); render();
+    })),
+    chip('Alle', S.settings.shelfId === 'all', () => { setVisibleShelves(S.shelves.map(x => x.id)); render(); }));
   chipsRefresh();
   root.append(qin, rres, rinfo, chipsEl);
 
@@ -430,7 +480,8 @@ function viewRegal() {
   const wall = h('div', { class: 'wall' + (S.sortMode ? ' sorting' : '') + (S.hitIds ? ' searching' : '') });
   const refreshWall = () => {
     wall.replaceChildren();
-    const list = S.settings.shelfId === 'all' ? S.shelves : [shelfById(S.settings.shelfId) || S.shelves[0]];
+    const vis = new Set(visibleShelfIds());
+    const list = S.shelves.filter(x => vis.has(x.id));
     list.filter(Boolean).forEach(sh => wall.append(renderRegal(sh, fachLists(sh), ctx())));
   };
   refreshWall();
@@ -524,6 +575,15 @@ function enableDrag(wall, stackBox) {
     const isR = el => S.books.find(x => x.id === el.dataset.id)?.anchor === 'r';
     const L = els.filter(e => !isR(e)), Rr = els.filter(isR);
     const rect = e => e.getBoundingClientRect();
+    // Ablegen auf einem liegenden Buch oder auf dem Regalboden -> Buch wird liegend; sonst (Wand / zwischen stehenden Büchern) stehend
+    const onFlat = els.find(e => e.classList.contains('flat') && (r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)(rect(e)));
+    if (onFlat) {
+      const rr = rect(onFlat), upper = y < rr.top + rr.height / 2;
+      const all = [...L, ...Rr], k = all.indexOf(onFlat);
+      return { shelf: best.f.dataset.shelf, fach: +best.f.dataset.fach, index: k + (upper ? 1 : 0), anchor: isR(onFlat) ? 'r' : 'l', flat: true,
+        hline: { left: best.r.left, width: best.r.width, y: upper ? rr.top : rr.bottom }, inEl: best.f.querySelector('.fach-in') };
+    }
+    const onFloor = y >= best.r.bottom - 8;
     const cnt = (arr) => arr.filter(e => { const br = rect(e); return br.left + br.width / 2 < x; }).length;
     const leftEnd = L.length ? rect(L[L.length - 1]).right : best.r.left;
     const rightStart = Rr.length ? rect(Rr[0]).left : best.r.right;
@@ -538,7 +598,8 @@ function enableDrag(wall, stackBox) {
       lx = k < Rr.length ? rect(Rr[k]).left : (Rr.length ? rect(Rr[Rr.length - 1]).right : best.r.right - 4);
     }
     lx = Math.max(best.r.left, Math.min(best.r.right, lx));
-    return { shelf: best.f.dataset.shelf, fach: +best.f.dataset.fach, index, anchor, lx, top: best.r.top, h: best.r.height, inEl: best.f.querySelector('.fach-in') };
+    return { shelf: best.f.dataset.shelf, fach: +best.f.dataset.fach, index, anchor, lx, top: best.r.top, h: best.r.height, flat: onFloor,
+      hline: onFloor ? { left: best.r.left, width: best.r.width, y: best.r.bottom - 2 } : null, inEl: best.f.querySelector('.fach-in') };
   }
   function target() {
     const t = computeTarget(drag.x, drag.y);
@@ -549,7 +610,8 @@ function enableDrag(wall, stackBox) {
     stackBox.classList.remove('drop-target');
     if (!t) { drag.line.style.display = 'none'; return; }
     drag.mark = t.inEl; t.inEl?.classList.add('drop-target');
-    Object.assign(drag.line.style, { display: 'block', left: t.lx - 2 + 'px', top: t.top + 'px', height: t.h + 'px' });
+    if (t.hline) Object.assign(drag.line.style, { display: 'block', left: t.hline.left + 'px', top: t.hline.y - 2 + 'px', width: t.hline.width + 'px', height: '4px' });
+    else Object.assign(drag.line.style, { display: 'block', left: t.lx - 2 + 'px', top: t.top + 'px', height: t.h + 'px', width: '' });
   }
   function loop() {
     cancelAnimationFrame(raf);
@@ -573,7 +635,11 @@ function enableDrag(wall, stackBox) {
     const t = d.tgt;
     endDrag(d);
     if (t && t.stack) { await placeBook(d.id, null, null); }
-    else if (t) { await placeBook(d.id, t.shelf, t.fach, t.index, t.anchor); }
+    else if (t) {
+      const b = S.books.find(x => x.id === d.id);
+      if (b && !!b.flat !== !!t.flat) { b.flat = !!t.flat; if (!b.flat) delete b.flat; await saveBook(b); }
+      await placeBook(d.id, t.shelf, t.fach, t.index, t.anchor);
+    }
     else return;
     S.selected = null; render();
   }
@@ -595,6 +661,8 @@ function enableDrag(wall, stackBox) {
 }
 
 async function onShelfClick(ev) {
+  const warn = ev.target.closest('.cap-warn');
+  if (warn) { ev.stopPropagation(); openOverflow(warn.dataset.shelf, +warn.dataset.fach); return; }
   const bookEl = ev.target.closest('.book');
   const fachEl = ev.target.closest('.fach');
   if (S.fitMode) { if (bookEl) { S.selected = S.selected === bookEl.dataset.id ? null : bookEl.dataset.id; render(); } return; }
@@ -1104,6 +1172,7 @@ function bookSheet(draft, isNew, opts = {}) {
       h('div', { class: 'fmt-row' },
         h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: draft.print !== false, onchange: e => { draft.print = e.target.checked; build(); } }), ' 📕 Gedruckt (Regal)'),
         h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!draft.ebook, onchange: e => { draft.ebook = e.target.checked; build(); } }), ' 📱 E-Book'),
+        draft.print !== false ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!draft.flat, onchange: e => { draft.flat = e.target.checked; } }), ' ▬ Liegend (gestapelt)') : null,
         h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!draft.audio, onchange: e => { draft.audio = e.target.checked; } }), ' 🎧 Hörbuch')),
       draft.ebook ? field('Auf welchem Reader / in welcher App?', h('input', { class: 'in', value: draft.reader || '', placeholder: 'z. B. Kindle, Tolino, Kobo', oninput: e => { draft.reader = e.target.value; } })) : null,
       draft.print === false ? h('div', { class: 'hint' }, 'Ohne „Gedruckt“ liegt das Buch weder im Regal noch auf dem Stapel – es erscheint nur in der Liste „Nur digital“.') : null,
@@ -1374,6 +1443,70 @@ function shelfSheet(draft, isNew, note = '') {
 }
 
 // ---------------------------------------------------------------- Auto-Sortierung
+// Fach nach Foto sortieren: Foto als Vorlage, Bücher in der Reihenfolge des Fotos antippen
+function openPhotoSort() {
+  if (!S.shelves.length) { toast('Es gibt noch kein Regal.'); return; }
+  const st = { shelf: visibleShelfIds()[0] || S.shelves[0].id, fach: 0, picked: [], url: null, big: false };
+  const body = h('div', { class: 'bookform' });
+  const fachBooks = () => S.books.filter(b => b.shelfId === st.shelf && b.fach === st.fach).sort(byOrder).sort((x, y) => (x.anchor === 'r') - (y.anchor === 'r'));
+  const input = h('input', { type: 'file', accept: 'image/*', style: 'display:none' });
+  input.addEventListener('change', () => {
+    const f = input.files[0]; if (!f) return;
+    if (st.url) URL.revokeObjectURL(st.url);
+    st.url = URL.createObjectURL(f); build();
+  });
+  function build() {
+    const sh = S.shelves.find(s => s.id === st.shelf) || S.shelves[0];
+    const cols = sh.cols || 1, n = sh.faecher.length;
+    if (st.fach >= n) st.fach = 0;
+    const list = fachBooks();
+    st.picked = st.picked.filter(id => list.some(b => b.id === id));
+    const sel = h('select', { onchange: e => { st.fach = +e.target.value; st.picked = []; build(); } },
+      sh.faecher.map((_, i) => {
+        const k = S.books.filter(b => b.shelfId === sh.id && b.fach === i).length;
+        return h('option', { value: i, selected: i === st.fach }, `Fach ${i + 1} (Reihe ${Math.floor(i / cols) + 1}${cols > 1 ? ', Spalte ' + (i % cols + 1) : ''}) – ${k} Bücher`);
+      }));
+    const rest = list.filter(b => !st.picked.includes(b.id));
+    const title = b => (b.flat ? '▬ ' : '') + (b.title || '(ohne Titel)');
+    setChildren(body,
+      h('p', { class: 'muted small' }, '1. Regal und Fach wählen. 2. Foto vom Fach wählen (Kamera oder Galerie). 3. Die Bücher unten in der Reihenfolge antippen, in der sie auf dem Foto stehen – von links nach rechts. Das Foto wird nicht gespeichert.'),
+      input,
+      h('div', { class: 'chips' }, S.shelves.map(s => chip(s.name, s.id === st.shelf, () => { st.shelf = s.id; st.fach = 0; st.picked = []; build(); }))),
+      sel,
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', onclick: () => input.click() }, st.url ? '📷 Anderes Foto' : '📷 Foto wählen'),
+        st.url ? h('button', { class: 'btn', onclick: () => { st.big = !st.big; build(); } }, st.big ? '🔍 Verkleinern' : '🔍 Vergrößern') : null),
+      st.url ? h('div', { class: 'ps-photo' + (st.big ? ' big' : '') }, h('img', { src: st.url, alt: 'Foto des Fachs' })) : null,
+      list.length ? null : h('p', { class: 'muted' }, 'In diesem Fach stehen keine Bücher.'),
+      h('div', { class: 'muted small' }, `Noch zu tippen: ${rest.length} von ${list.length}`),
+      h('div', { class: 'ps-chips' }, rest.map(b => h('button', { class: 'ps-chip', onclick: () => { st.picked.push(b.id); build(); } },
+        h('i', { style: 'background:' + defaultColor(b) }), title(b)))),
+      st.picked.length ? h('div', { class: 'ps-seq' }, st.picked.map((id, i) => { const b = list.find(x => x.id === id); return h('span', {}, `${i + 1}. ${b.title}`); })) : null,
+      st.picked.length ? h('div', { class: 'row' },
+        h('button', { class: 'btn', onclick: () => { st.picked.pop(); build(); } }, '↶ Letztes zurück'),
+        h('button', { class: 'btn', onclick: () => { st.picked = []; build(); } }, 'Zurücksetzen')) : null);
+  }
+  build();
+  sheet({
+    title: 'Fach nach Foto sortieren', body, wide: true,
+    actions: [
+      { label: 'Abbrechen', onclick: c => c(true) },
+      {
+        label: 'Übernehmen', kind: 'primary', onclick: async c => {
+          const list = fachBooks();
+          if (!st.picked.length) { toast('Bitte zuerst Bücher in Fotoreihenfolge antippen.'); return; }
+          const seq = [...st.picked.map(id => list.find(b => b.id === id)), ...list.filter(b => !st.picked.includes(b.id))];
+          seq.forEach((b, i) => { b.order = i; });
+          await db.putMany('books', seq);
+          if (st.url) URL.revokeObjectURL(st.url);
+          c(); render(); toast(`Fach neu sortiert (${st.picked.length} von ${list.length} nach Foto).`);
+        },
+      },
+    ],
+    onClose: () => { if (st.url) URL.revokeObjectURL(st.url); },
+  });
+}
+
 function openAutoSort() {
   if (!S.books.length) { toast('Es sind noch keine Bücher vorhanden.'); return; }
   const genres = [...new Set(S.books.map(b => b.genre || ''))];
@@ -1383,7 +1516,7 @@ function openAutoSort() {
   const summary = h('div', { class: 'hint' });
   const body = h('div', { class: 'bookform' });
 
-  const compute = () => autoSort(physBooks(), S.shelves, { order: opt.order, genreOrder: order, newFachPerGenre: opt.newFach, mode: 'spine', shelfIds: [...shelfIds] });
+  const compute = () => autoSort(physBooks().filter(b => !b.flat), S.shelves, { order: opt.order, genreOrder: order, newFachPerGenre: opt.newFach, mode: 'spine', shelfIds: [...shelfIds] });
   function build() {
     const res = compute();
     const placed = res.filter(r => r.shelfId).length, stack = res.length - placed;
@@ -1510,7 +1643,7 @@ async function importBookList(text) {
     if (keysOf(r).some(k => have.has(k))) {
       // schon vorhanden: nur Hörbuch/E-Book-Markierung ergänzen
       const ex = S.books.find(x => keysOf(x).some(k => keysOf(r).includes(k)));
-      if (ex) wantPlace(ex, r, i);
+      if (ex) { wantPlace(ex, r, i); if (r.flat && !ex.flat) { ex.flat = true; await saveBook(ex); } }
       if (ex && ((r.audio && !ex.audio) || (r.ebook && !ex.ebook))) { if (r.audio) ex.audio = true; if (r.ebook) ex.ebook = true; if (r.reader && !ex.reader) ex.reader = r.reader; await saveBook(ex); }
       skipped++; continue;
     }
@@ -1518,7 +1651,7 @@ async function importBookList(text) {
     Object.assign(b, {
       isbn: normalizeIsbn(r.isbn) || '', title: r.title || '', authors: r.authors || '', series: r.series || '',
       seriesNo: +r.seriesNo || 0, genre: r.genre || '', pages: +r.pages || 0, read: !!r.read, rating: 0, review: '', readDate: '', lent: null, notes: r.notes || '',
-      audio: !!r.audio, ebook: !!r.ebook, print: r.print !== false, reader: r.reader || '',
+      audio: !!r.audio, ebook: !!r.ebook, flat: !!r.flat, print: r.print !== false, reader: r.reader || '',
     });
     if (r.display) b.display = r.display;
     toast(`Importiere ${i + 1} / ${rows.length} …`, 1200);
