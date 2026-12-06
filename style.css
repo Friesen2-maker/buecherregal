@@ -298,7 +298,8 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
 .lystack { display: flex; flex-direction: column-reverse; flex: none; align-items: stretch; }
 .lystack.toohigh { outline: 2px dashed var(--danger); outline-offset: -2px; }
 .book.flat { box-shadow: 0 1px 2px #0006; }
-.gen-flat { width: 100%; height: 100%; display: flex; align-items: center; padding: 0 4px; box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.gen-flat { width: 100%; height: 100%; display: flex; flex-direction: row; align-items: center; justify-content: flex-start; padding: 0 4px; box-sizing: border-box; font-weight: 600; }
+.gen-flat-t { display: block; min-width: 0; flex: 1 1 auto; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 @media (max-width: 340px) { .topbar h1 { font-size: 15px; } .brand-c { width: 22px; height: 26px; } .brand-sub { font-size: 10px; margin-left: 5px; } }
 /* Kopfzeile: Titel und „Bibliothek von …“ auf einer gemeinsamen Grundlinie, Titel etwas höher zum C */
@@ -314,3 +315,7 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
   .regal-name .rn-a { font-weight: 600; }
   .regal-name .rn-b::before { content: none; }
 }
+
+.wall { cursor: grab; }
+.wall.panning { cursor: grabbing; user-select: none; }
+.wall.panning * { cursor: grabbing !important; }

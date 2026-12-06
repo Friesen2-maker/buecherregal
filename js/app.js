@@ -556,6 +556,36 @@ function enableDrag(wall, stackBox) {
   document.addEventListener('touchmove', blockTouch, { passive: false });
   root.addEventListener('contextmenu', e => { if (e.target.closest('.book,.stack-chip')) e.preventDefault(); });
 
+  // Mausziehen: Regalwand mit gedrückter linker Maustaste verschieben (wie per Finger auf dem Handy)
+  let pan = null;
+  wall.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || pan || drag) return;
+    if (e.target.closest('button, input, select, textarea, a, .stack-chip')) return;
+    if (S.sortMode && e.target.closest('.book')) return;
+    const main = document.querySelector('main');
+    pan = { x: e.clientX, y: e.clientY, sl: wall.scrollLeft, st: main ? main.scrollTop : 0, main, on: false };
+    window.addEventListener('pointermove', panMove);
+    window.addEventListener('pointerup', panEnd);
+    window.addEventListener('pointercancel', panEnd);
+  });
+  function panMove(e) {
+    if (!pan) return;
+    if (drag || document.body.classList.contains('dragging')) return panEnd();
+    const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+    if (!pan.on) { if (Math.hypot(dx, dy) < 6) return; pan.on = true; wall.classList.add('panning'); getSelection()?.removeAllRanges(); }
+    wall.scrollLeft = pan.sl - dx;
+    if (pan.main) pan.main.scrollTop = pan.st - dy;
+    e.preventDefault();
+  }
+  function panEnd() {
+    window.removeEventListener('pointermove', panMove);
+    window.removeEventListener('pointerup', panEnd);
+    window.removeEventListener('pointercancel', panEnd);
+    if (pan && pan.on) suppressUntil = Date.now() + 250;
+    wall.classList.remove('panning');
+    pan = null;
+  }
+
   root.addEventListener('pointerdown', e => {
     if (e.button > 0) return;
     const el = e.target.closest('.book, .stack-chip');

@@ -84,7 +84,8 @@ function flatEl(b, ctx) {
   if (ctx.foundId === b.id) cls.push('found');
   const th = b.thicknessCm * ppc;
   return h('div', { class: cls.join(' '), style: { width: b.heightCm * ppc + 'px', height: th + 'px' }, dataset: { id: b.id }, title: b.title },
-    h('div', { class: 'gen gen-flat', style: { background: bg, color: textOn(bg), fontSize: Math.max(7, Math.min(th * 0.62, 14)) + 'px' } }, [b.title, b.authors].filter(Boolean).join(' · ')));
+    h('div', { class: 'gen gen-flat', style: { background: bg, color: textOn(bg), fontSize: Math.max(7, Math.min(th * 0.62, 14)) + 'px' } },
+      h('span', { class: 'gen-flat-t' }, [b.title, b.authors].filter(Boolean).join(' · '))));
 }
 
 // Bücher eines Fachs einsetzen (stehend einzeln, liegende als Stapel); meldet Überstand über den Rahmen

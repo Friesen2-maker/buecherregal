@@ -198,3 +198,9 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 - **Lesestatistik:** Sobald es gehörte Bücher gibt, schaltest du mit „Alles / 📖 Gelesen / 🎧 Gehört“ um, was Jahresbalken, Zahlen, Durchschnitt und Leseziel zählen („Alles“ = gelesen oder gehört, jedes Buch nur einmal). Darüber steht „N gelesen · N gehört · davon N beides · N verschiedene Bücher“. Die aufklappbare Liste zeigt je Buch 📖/🎧/📖🎧 und die Daten („gelesen … · gehört …“).
 - **Außerdem gelesen:** Einträge haben eine Art (gelesen / gehört / beides). Beim Zurückgeben aufbewahrter Bücher wird sie automatisch gesetzt.
 - Aufbewahrte Bücher: „Gehört“ wird wie „Gelesen“ nicht vom Besitzer übernommen und bei der Rückgabe nicht überschrieben.
+
+## v1.27.1
+- **Liegende Bücher:** Der Text steht jetzt immer linksbündig am Anfang des Buchrückens; zu lange Titel werden hinten mit „…“ gekürzt, statt links und rechts abgeschnitten zu werden.
+
+## v1.27.2
+- **Regalwand mit der Maus ziehen:** Am PC lässt sich die Wand jetzt mit gedrückter linken Maustaste greifen und verschieben (seitlich zu anderen Regalen, auch nach oben/unten), ohne den Scrollbalken unten zu benutzen. Auch auf einem Buch gedrückt halten und ziehen verschiebt die Wand; Bücher umsortieren geht weiterhin per langem Druck (halten, dann ziehen). Auf dem Handy ändert sich nichts.
