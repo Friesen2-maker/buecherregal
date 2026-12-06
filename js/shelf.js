@@ -42,6 +42,8 @@ export function bookEl(b, ctx) {
   const cls = ['book', m];
   if (ctx.selectedId === b.id) cls.push('sel');
   if (b.lent?.to) cls.push('lent');
+  if (ctx.hitIds?.has(b.id)) cls.push('hit');
+  if (ctx.foundId === b.id) cls.push('found');
   const el = h('div', { class: cls.join(' '), style: { width: bw + 'px', height: bh + 'px' }, dataset: { id: b.id }, title: b.title });
   let url = null;
   let fit = 'fill';

@@ -107,3 +107,9 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 ## v1.18.3
 - Bücher-Filter: neuer Eintrag „📕 Bücher (gedruckt)“ (ohne nur-digitale und ohne dauerhaft verliehene/aufbewahrte).
 - Regal-Tab: neben den Regalen die Schnellfilter „🎧 Hörbücher (n)“ und „📱 E-Books (n)“; sie öffnen die Bücherliste mit dem passenden Filter.
+
+## v1.19.0
+- Regal-Suche im Regal-Tab: Suchfeld über den Regalen. Treffer leuchten im Regal, die übrigen werden abgedunkelt. Ergebnisliste mit „Regal · Reihe · Position n von m“, ähnliche Schreibweisen werden gefunden. Antippen springt zum Buch, mit „‹ Links / Rechts ›“ zu den Nachbarn.
+
+## v1.19.1
+- Untere Leiste: neue Tabs „🎧 Hörbuch“ und „📱 E-Book“ (öffnen die Bücherliste mit dem passenden Filter). Die entsprechenden Knöpfe im Regal-Tab entfallen.

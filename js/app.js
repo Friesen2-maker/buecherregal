@@ -30,6 +30,7 @@ const S = {
   selectMode: false,
   multi: new Set(),
   listSort: 'title',
+  hitIds: null, foundId: null, rq: '',
 };
 
 const FORMATS = {
@@ -247,7 +248,7 @@ const $ = s => document.querySelector(s);
 function ctx(extra = {}) {
   return {
     ppc: S.settings.ppc, mode: S.settings.mode, capMode: 'spine', showDims: !!S.settings.showDims,
-    selectedId: S.selected, sortMode: S.sortMode || S.fitMode,
+    selectedId: S.selected, sortMode: S.sortMode || S.fitMode, hitIds: S.hitIds, foundId: S.foundId,
     photo: (b, side) => photoUrl(b.id, side),
     coverFallback, color: defaultColor, ...extra,
   };
@@ -265,7 +266,7 @@ function render() {
   if (v === 'regal') { $('#title').innerHTML = LOGO_SVG + '<span class="brand-t">LYDS Bücherregal</span>'; const sub = document.createElement('small'); sub.className = 'brand-sub'; sub.textContent = 'Bibliothek von ' + activeProfile().name; $('#title').append(sub); }
   else $('#title').textContent = { books: 'Bücher', regale: 'Regale', wish: 'Wunschzettel', more: 'Mehr' }[v];
   main.append(v === 'regal' ? viewRegal() : v === 'books' ? viewBooks() : v === 'regale' ? viewShelves() : v === 'wish' ? viewWish() : viewMore());
-  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v && (b.dataset.view !== 'books' || (b.dataset.filter || '') === (['audio', 'ebook'].includes(S.statusFilter) ? S.statusFilter : ''))));
   main.scrollTop = prevScroll;
   const wall = main.querySelector('.wall');
   if (wall) { wall.scrollLeft = wl; wall.scrollTop = wt; }
@@ -320,6 +321,38 @@ function renderSelBar() {
       h('button', { class: 'btn small', onclick: () => { S.selected = null; render(); } }, 'Abwählen')));
 }
 
+// ---------------------------------------------------------------- Regal-Suche
+const nrm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, ' ').trim();
+function lev(a, b) {
+  const m = a.length, n = b.length;
+  if (Math.abs(m - n) > 2) return 9;
+  let p = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) { const c = [i]; for (let j = 1; j <= n; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; }
+  return p[n];
+}
+function searchShelf(q) {
+  const t = nrm(q).split(' ').filter(Boolean);
+  if (!t.length) return { hits: [], fuzzy: false };
+  const all = S.books.map(b => { const key = nrm([b.title, b.authors, b.series, b.genre].join(' ')); return { b, key, words: key.split(' ') }; });
+  let hits = all.filter(x => t.every(w => x.key.includes(w)));
+  if (hits.length) return { hits: hits.map(x => x.b), fuzzy: false };
+  hits = all.filter(x => t.every(w => w.length < 4 ? x.key.includes(w) : x.words.some(v => v.includes(w) || lev(v, w) <= (w.length >= 7 ? 2 : 1))));
+  return { hits: hits.map(x => x.b), fuzzy: hits.length > 0 };
+}
+// Bücher eines Fachs von links nach rechts
+function fachOrder(b) {
+  return S.books.filter(x => x.shelfId === b.shelfId && x.fach === b.fach).sort(byOrder).sort((x, y) => (x.anchor === 'r') - (y.anchor === 'r'));
+}
+function whereIs(b) {
+  if (b.keptFor) return `aufbewahrt für ${b.keptFor}`;
+  if (b.lent?.to && b.lent.permanent) return `dauerhaft bei ${b.lent.to}`;
+  if (isDigital(b)) return 'nur digital';
+  const sh = b.shelfId && shelfById(b.shelfId);
+  if (!sh) return 'Stapel (kein Regalplatz)';
+  const row = Math.floor(b.fach / (sh.cols || 1)) + 1, list = fachOrder(b);
+  return `${sh.name} · Reihe ${row}${(sh.cols || 1) > 1 ? ', Spalte ' + (b.fach % sh.cols + 1) : ''} · Position ${list.indexOf(b) + 1} von ${list.length}`;
+}
+
 function viewRegal() {
   const root = h('div', { class: 'view' + (S.sortMode ? ' sorting-view' : '') });
   const seg = h('div', { class: 'seg' }, ['spine', 'edge', 'cover'].map(k =>
@@ -353,11 +386,40 @@ function viewRegal() {
     root.append(h('div', { class: 'banner' }, h('span', {}, msg), h('button', { class: 'btn small', onclick: () => exportBackup(true) }, 'Jetzt sichern & teilen')));
   }
 
-  root.append(h('div', { class: 'chips' },
-    S.shelves.map(sh => chip(sh.name, S.settings.shelfId === sh.id, () => { S.settings.shelfId = sh.id; saveSettings(); render(); })),
-    chip('Alle', S.settings.shelfId === 'all', () => { S.settings.shelfId = 'all'; saveSettings(); render(); }),
-    ...[['audio', '🎧 Hörbücher', S.books.filter(b => b.audio).length], ['ebook', '📱 E-Books', S.books.filter(b => b.ebook).length]].map(([f, l, n]) =>
-      chip(`${l} (${n})`, false, () => { S.statusFilter = f; S.genreFilter = ''; S.listSort = 'title'; S.settings.view = 'books'; saveSettings(); render(); }))));
+  const rres = h('div', { class: 'rres' });
+  const rinfo = h('div', { class: 'rinfo' });
+  const pickFound = b => {
+    S.foundId = b.id;
+    if (b.shelfId && shelfById(b.shelfId) && S.settings.shelfId !== 'all') S.settings.shelfId = b.shelfId;
+    refreshWall(); chipsRefresh();
+    const idx = fachOrder(b), i = idx.indexOf(b);
+    const prev = b.shelfId ? idx[i - 1] : null, next = b.shelfId ? idx[i + 1] : null;
+    const nb = (x, lbl) => h('button', { class: 'btn small', disabled: !x, onclick: () => x && pickFound(x) }, x ? lbl + x.title.slice(0, 18) : '—');
+    rinfo.replaceChildren(h('b', {}, b.title), h('div', { class: 'muted small' }, [b.authors, b.series].filter(Boolean).join(' · ')), h('div', { class: 'loc' }, whereIs(b)),
+      b.shelfId ? h('div', { class: 'row' }, nb(prev, '‹ Links: '), nb(next, 'Rechts: ')) : null,
+      h('button', { class: 'btn small', onclick: () => openBook(b.id) }, 'Buch öffnen'));
+    requestAnimationFrame(() => wall.querySelector('.book.found')?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' }));
+  };
+  const doSearch = () => {
+    S.rq = qin.value; S.foundId = null; rinfo.replaceChildren();
+    const { hits, fuzzy } = searchShelf(S.rq);
+    S.hitIds = S.rq.trim() && hits.length ? new Set(hits.map(b => b.id)) : null;
+    wall.classList.toggle('searching', !!S.hitIds);
+    rres.replaceChildren(...(!S.rq.trim() ? [] : !hits.length ? [h('div', { class: 'hint' }, `Kein Buch gefunden für „${S.rq.trim()}“. Schreibweise prüfen oder nach Autor:in suchen.`)] : [
+      h('div', { class: 'muted small' }, `${hits.length} Treffer${fuzzy ? ' (ähnliche Schreibweise)' : ''}`),
+      ...hits.slice(0, 8).map(b => h('button', { class: 'rres-i', onclick: () => pickFound(b) }, h('b', {}, b.title), h('span', { class: 'muted small' }, [b.authors, b.series].filter(Boolean).join(' · ')), h('em', {}, whereIs(b)))),
+      hits.length > 8 ? h('div', { class: 'muted small' }, `+ ${hits.length - 8} weitere im Regal markiert`) : null]));
+    refreshWall();
+  };
+  const qin = h('input', { class: 'in', type: 'search', placeholder: '🔎 Im Regal suchen: Titel, Autor:in, Reihe', value: S.rq, 'aria-label': 'Im Regal suchen' });
+  qin.addEventListener('input', doSearch);
+  qin.addEventListener('keydown', e => { if (e.key === 'Enter') { const h0 = searchShelf(qin.value).hits[0]; if (h0) { pickFound(h0); qin.blur(); } } });
+  const chipsEl = h('div', { class: 'chips' });
+  const chipsRefresh = () => chipsEl.replaceChildren(
+    ...S.shelves.map(sh => chip(sh.name, S.settings.shelfId === sh.id, () => { S.settings.shelfId = sh.id; saveSettings(); render(); })),
+    chip('Alle', S.settings.shelfId === 'all', () => { S.settings.shelfId = 'all'; saveSettings(); render(); }));
+  chipsRefresh();
+  root.append(qin, rres, rinfo, chipsEl);
 
   if (S.fitMode) root.append(h('div', { class: 'hint' }, 'Tippe ein Buch an und gleiche Höhe und Dicke mit den Pfeilen an dein echtes Regal an – Pfeil gedrückt halten geht schneller. Das Regal zeigt die Änderung sofort. Tipp: Vergleiche ein Buch mit seinem Nachbarn, so wie im echten Regal.'));
   if (S.sortMode && S.books.length) root.append(h('div', { class: 'hint' }, 'Buch mit dem Finger ziehen und ablegen (auch zwischen Bücher oder auf den Stapel) – oder antippen und dann das Ziel antippen.'));
@@ -365,13 +427,14 @@ function viewRegal() {
     root.append(h('div', { class: 'hint' }, 'Noch keine Bücher. Tippe unten rechts auf „+“, scanne die ISBN auf der Buchrückseite und fotografiere dann Rücken, Farbschnitt, Cover und Rückseite.'));
   }
 
-  const wall = h('div', { class: 'wall' + (S.sortMode ? ' sorting' : '') });
+  const wall = h('div', { class: 'wall' + (S.sortMode ? ' sorting' : '') + (S.hitIds ? ' searching' : '') });
   const refreshWall = () => {
     wall.replaceChildren();
     const list = S.settings.shelfId === 'all' ? S.shelves : [shelfById(S.settings.shelfId) || S.shelves[0]];
     list.filter(Boolean).forEach(sh => wall.append(renderRegal(sh, fachLists(sh), ctx())));
   };
   refreshWall();
+  if (S.rq.trim()) doSearch();
   wallRefresh = refreshWall;
   wall.addEventListener('click', onShelfClick);
   root.append(wall);
@@ -2053,6 +2116,7 @@ async function init() {
   }
   await saveSettings();
   document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.view === 'books') { const f = b.dataset.filter || ''; if (f) { S.statusFilter = f; S.genreFilter = ''; S.listSort = 'title'; } else if (['audio', 'ebook'].includes(S.statusFilter)) S.statusFilter = ''; }
     S.settings.view = b.dataset.view; S.sortMode = false; S.fitMode = false; S.selected = null; saveSettings(); render();
   }));
   render();
