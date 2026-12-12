@@ -783,15 +783,18 @@ function viewBooks() {
   const ssel = h('select', { class: 'in', onchange: e => { S.listSort = e.target.value; refresh(); } },
     [['title', 'Titel A–Z'], ['author', 'Autor:in A–Z'], ['added', 'Zuletzt hinzugefügt'], ['rating', 'Beste Bewertung']].map(([v, l]) => h('option', { value: v, selected: S.listSort === v }, l)));
   const stsel = h('select', { class: 'in', onchange: e => { S.statusFilter = e.target.value; refresh(); } },
-    [['', 'Alle'], ['print', '📕 Bücher (gedruckt)'], ['unread', 'Ungelesen'], ['read', 'Gelesen'], ['heard', '🎧 Gehört'], ['rated', 'Bewertet'], ['lent', 'Verliehen'], ['ebook', '📱 E-Book'], ['audio', '🎧 Hörbuch'], ['digital', 'Nur digital']].map(([v, l]) => h('option', { value: v, selected: S.statusFilter === v }, l)));
+    [['', 'Alle'], ['reading', '📖 Lese gerade'], ['print', '📕 Bücher (gedruckt)'], ['unread', 'Ungelesen'], ['read', 'Gelesen'], ['heard', '🎧 Gehört'], ['rated', 'Bewertet'], ['lent', 'Verliehen'], ['ebook', '📱 E-Book'], ['audio', '🎧 Hörbuch'], ['digital', 'Nur digital']].map(([v, l]) => h('option', { value: v, selected: S.statusFilter === v }, l)));
   const count = h('div', { class: 'muted small' });
   const pickBar = h('div', { class: 'row wrap' });
   const list = h('div', { class: 'blist' });
+  const readingBox = h('div', { class: 'col' });
   function refresh() {
+    drawReading(readingBox, refresh);
     const ql = S.query.trim().toLowerCase();
     let arr = S.books.filter(b => {
       if (S.genreFilter === '__stack') { if (b.shelfId && shelfById(b.shelfId)) return false; }
       else if (S.genreFilter && gKey(b.genre) !== gKey(S.genreFilter)) return false;
+      if (S.statusFilter === 'reading' && !b.reading) return false;
       if (S.statusFilter === 'unread' && b.read) return false;
       if (S.statusFilter === 'read' && !b.read) return false;
       if (S.statusFilter === 'heard' && !b.heard) return false;
@@ -831,10 +834,69 @@ function viewBooks() {
     }));
     if (!arr.length) list.append(h('div', { class: 'hint' }, S.books.length ? 'Keine Treffer.' : 'Noch keine Bücher.'));
   }
-  root.append(q, h('div', { class: 'row' }, gsel, stsel, ssel), pickBar, count, list);
+  root.append(readingBox, q, h('div', { class: 'row' }, gsel, stsel, ssel), pickBar, count, list);
   refresh();
   root.append(h('button', { class: 'fab', 'aria-label': 'Buch hinzufügen', onclick: openAddMenu }, '+'));
   return root;
+}
+
+// Teilen-Karte als Bild (PNG): Cover, Titel, Sterne und Zitat bzw. Rezensions-Auszug
+async function shareCard(b, quote) {
+  const W = 1080, H = 1350, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, W, H); grad.addColorStop(0, '#3a0c2b'); grad.addColorStop(1, '#1a0b3a');
+  g.fillStyle = grad; g.fillRect(0, 0, W, H);
+  const wrap = (txt, maxW, font, maxLines) => {
+    g.font = font; const words = String(txt).split(/\s+/), lines = []; let cur = '';
+    for (const w of words) { const t = cur ? cur + ' ' + w : w; if (g.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t; }
+    if (cur) lines.push(cur);
+    if (lines.length > maxLines) { lines.length = maxLines; lines[maxLines - 1] = lines[maxLines - 1].replace(/\s*\S*$/, '') + ' …'; }
+    return lines;
+  };
+  const url = photoUrl(b.id, 'cover') || coverFallback(b);
+  let img = null;
+  if (url) img = await new Promise(res => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => res(null); setTimeout(() => res(null), 6000); i.src = url; });
+  let y = 90;
+  if (img) {
+    const ch = 560, cw = Math.min(520, img.width * ch / img.height), cx = (W - cw) / 2;
+    g.shadowColor = '#000a'; g.shadowBlur = 40; g.drawImage(img, cx, y, cw, ch); g.shadowBlur = 0; y += ch + 60;
+  } else y = 360;
+  g.textAlign = 'center'; g.fillStyle = '#fff';
+  wrap(b.title, W - 160, 'bold 56px sans-serif', 2).forEach(l => { g.font = 'bold 56px sans-serif'; g.fillText(l, W / 2, y); y += 68; });
+  if (b.authors) { g.font = '36px sans-serif'; g.fillStyle = '#e7b8cf'; g.fillText(b.authors, W / 2, y + 6); y += 56; }
+  if (b.rating) { g.font = '56px sans-serif'; g.fillStyle = '#ffd35a'; g.fillText('★'.repeat(b.rating) + '☆'.repeat(5 - b.rating), W / 2, y + 30); y += 90; }
+  const text = quote ? '„' + quote.text + '“' : (b.review ? b.review : '');
+  if (text) {
+    y += 20; g.fillStyle = '#fff'; g.font = 'italic 40px serif';
+    const lines = wrap(text, W - 200, 'italic 40px serif', Math.max(2, Math.floor((H - y - 150) / 54)));
+    lines.forEach(l => { g.font = 'italic 40px serif'; g.fillText(l, W / 2, y); y += 54; });
+    if (quote && quote.page) { g.font = '30px sans-serif'; g.fillStyle = '#e7b8cf'; g.fillText('S. ' + quote.page, W / 2, y + 14); }
+  }
+  g.font = '28px sans-serif'; g.fillStyle = '#ffffff88'; g.fillText('CLYDS Bücherregal', W / 2, H - 50);
+  const blob = await new Promise(res => { try { cv.toBlob(res, 'image/png'); } catch { res(null); } });
+  if (!blob) { toast('Das Cover lässt sich nicht einbetten – Karte ohne Cover erstellen? Cover im Buch als Foto hinzufügen.', 5000); return; }
+  const file = new File([blob], (b.title || 'Buch').replace(/[^\wäöüÄÖÜß -]+/g, '') + '.png', { type: 'image/png' });
+  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: b.title }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast('Karte gespeichert (Downloads).');
+}
+
+// „Lese gerade“-Karte oben in der Bücherliste: Fortschritt, Seite schnell ändern, Fertig
+function drawReading(box, again) {
+  const rs = S.books.filter(b => b.reading);
+  if (!rs.length) { box.replaceChildren(); return; }
+  box.replaceChildren(h('div', { class: 'card' }, h('h3', {}, `📖 Lese gerade (${rs.length})`),
+    ...rs.map(b => {
+      const pages = +b.pages || 0, page = +b.page || 0, pct = pages ? Math.min(100, Math.round(page / pages * 100)) : 0;
+      const inp = h('input', { class: 'in', type: 'number', min: 0, max: pages || 9999, inputmode: 'numeric', value: page || '', placeholder: 'Seite', style: { maxWidth: '96px' }, 'aria-label': 'Aktuelle Seite' });
+      inp.addEventListener('change', async () => { b.page = Math.max(0, Math.min(pages || 9999, Math.round(+inp.value || 0))); await saveBook(b); again(); });
+      return h('div', { class: 'col', style: { marginBottom: '8px' } },
+        h('button', { class: 'brow', onclick: () => openBook(b.id) }, h('div', { class: 'brow-t' }, h('div', { class: 'brow-title' }, b.title), h('div', { class: 'small muted' }, [b.authors, b.readStart ? 'seit ' + new Date(b.readStart + 'T12:00:00').toLocaleDateString('de-DE') : ''].filter(Boolean).join(' · ')))),
+        h('div', { class: 'row' },
+          pages ? h('div', { class: 'ybar grow' }, h('span', { class: 'bar' }, h('i', { style: { width: pct + '%' } })), h('span', { class: 'small' }, pct + ' %')) : h('span', { class: 'grow small muted' }, 'Seitenzahl im Buch eintragen für den Balken'),
+          inp, h('span', { class: 'small muted' }, pages ? '/ ' + pages : ''),
+          h('button', { class: 'btn small primary', onclick: async () => { b.read = true; b.readDate = todayIso(); b.reading = false; if (pages) b.page = pages; await saveBook(b); toast('„' + b.title + '“ als gelesen markiert.'); again(); render(); } }, '✔ Fertig')));
+    })));
 }
 
 // Schreibweisen vergleichen: "H.D. Carlton" = "H. D. Carlton" = "hd carlton"
@@ -1070,7 +1132,7 @@ async function giveToProfile(ids) {
     if (back) { // Rückgabe: Lesestand, Bewertung und Rezension des Besitzers bleiben, wie sie bei ihm sind
       try { const ex = await getFrom(target.db, 'books', b.id); if (ex) Object.assign(c, { read: ex.read, readDate: ex.readDate, heard: !!ex.heard, heardDate: ex.heardDate || '', rating: ex.rating, review: ex.review }); } catch { /* Kopie bleibt */ }
     }
-    if (!back) { c.read = false; c.readDate = ''; c.heard = false; c.heardDate = ''; c.kr = true; } // Lesestand des Besitzers gilt nicht für die Aufbewahrungs-Kopie
+    if (!back) { c.read = false; c.readDate = ''; c.heard = false; c.heardDate = ''; c.reading = false; c.kr = true; } // Lesestand des Besitzers gilt nicht für die Aufbewahrungs-Kopie
     await putBookInto(target.db, c, photos.filter(p => p.bookId === b.id));
     if (b.keptFor) {
       S.books = S.books.filter(x => x.id !== b.id);
@@ -1301,12 +1363,15 @@ function bookSheet(draft, isNew, opts = {}) {
         h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!draft.audio, onchange: e => { draft.audio = e.target.checked; } }), ' 🎧 Hörbuch')),
       draft.ebook ? field('Auf welchem Reader / in welcher App?', h('input', { class: 'in', value: draft.reader || '', placeholder: 'z. B. Kindle, Tolino, Kobo', oninput: e => { draft.reader = e.target.value; } })) : null,
       draft.print === false ? h('div', { class: 'hint' }, 'Ohne „Gedruckt“ liegt das Buch weder im Regal noch auf dem Stapel – es erscheint nur in der Liste „Nur digital“.') : null,
+      ...progressBlock(),
       h('h3', {}, 'Meine Rezension'),
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!draft.read, onchange: e => { draft.read = e.target.checked; if (draft.read && !draft.readDate) draft.readDate = todayIso(); build(); } }), ' ✓ Gelesen'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!draft.read, onchange: e => { draft.read = e.target.checked; if (draft.read) { draft.reading = false; if (!draft.readDate) draft.readDate = todayIso(); } build(); } }), ' ✓ Gelesen'),
       draft.read ? field('Gelesen am', h('input', { class: 'in', type: 'date', value: draft.readDate || '', onchange: e => { draft.readDate = e.target.value; } })) : null,
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!draft.heard, onchange: e => { draft.heard = e.target.checked; if (draft.heard && !draft.heardDate) draft.heardDate = todayIso(); build(); } }), ' 🎧 Gehört (Hörbuch)'),
       draft.heard ? field('Gehört am', h('input', { class: 'in', type: 'date', value: draft.heardDate || '', onchange: e => { draft.heardDate = e.target.value; } })) : null,
       field('Bewertung', starRow(draft.rating || 0, v => { draft.rating = v; build(); })),
+      ...quotesBlock(),
+      isNew ? null : h('button', { type: 'button', class: 'btn', onclick: () => shareCard(draft, null) }, '🖼 Karte teilen (Cover, Sterne, Rezension)'),
       field('Rezension', h('textarea', { class: 'in', rows: 6, placeholder: 'Was hat dir gefallen, was nicht? Lieblingsfiguren, Zitate, Fazit …', oninput: e => { draft.review = e.target.value; } }, draft.review || '')),
       h('h3', {}, 'Verliehen'),
       h('div', { class: 'row' },
@@ -1317,6 +1382,44 @@ function bookSheet(draft, isNew, opts = {}) {
       field('Notizen', h('textarea', { class: 'in', rows: 2, oninput: e => { draft.notes = e.target.value; } }, draft.notes || '')),
       h('div', { class: 'muted small' }, '📍 ' + (isNew ? 'wird auf den Stapel gelegt' : locationLabel(draft))));
     if (s?.body) s.body.scrollTop = scrollTop;
+  }
+
+  // Lesefortschritt („Lese gerade“)
+  function progressBlock() {
+    const pages = +draft.pages || 0, page = Math.max(0, +draft.page || 0);
+    if (draft.reading) {
+      const pct = pages ? Math.min(100, Math.round(page / pages * 100)) : 0;
+      return [
+        h('h3', {}, '📖 Lese gerade'),
+        h('div', { class: 'muted small' }, 'Seit ' + (draft.readStart ? new Date(draft.readStart + 'T12:00:00').toLocaleDateString('de-DE') : 'heute') + (pages ? ` · ${pages} Seiten` : ' · Seitenzahl oben eintragen für den Balken')),
+        pages ? h('div', { class: 'ybar' }, h('span', { class: 'bar' }, h('i', { style: { width: pct + '%' } })), h('span', { class: 'small' }, pct + ' %')) : null,
+        field('Aktuelle Seite', h('input', { class: 'in', type: 'number', min: 0, max: pages || 9999, inputmode: 'numeric', value: page || '', onchange: e => { draft.page = Math.max(0, Math.round(+e.target.value || 0)); if (pages && draft.page > pages) draft.page = pages; build(); } })),
+        h('div', { class: 'row wrap' },
+          h('button', { type: 'button', class: 'btn primary', onclick: () => { draft.read = true; draft.readDate = todayIso(); draft.reading = false; if (pages) draft.page = pages; build(); } }, '✔ Fertig gelesen'),
+          h('button', { type: 'button', class: 'btn', onclick: () => { draft.reading = false; build(); } }, '✕ Nicht mehr lesen'))];
+    }
+    return draft.read ? [] : [h('button', { type: 'button', class: 'btn', onclick: () => { draft.reading = true; draft.readStart = todayIso(); build(); } }, '▶ Ich lese es jetzt')];
+  }
+  // Zitate
+  let qText = '', qPage = '';
+  function quotesBlock() {
+    const qs = draft.quotes || [];
+    return [
+      h('h3', {}, '❝ Zitate' + (qs.length ? ` (${qs.length})` : '')),
+      ...qs.map(q => h('div', { class: 'quote' },
+        h('div', {}, '„' + q.text + '“'),
+        h('div', { class: 'row' }, h('span', { class: 'small muted grow' }, [q.page ? 'S. ' + q.page : '', q.date ? new Date(q.date + 'T12:00:00').toLocaleDateString('de-DE') : ''].filter(Boolean).join(' · ')),
+          h('button', { type: 'button', class: 'btn small', 'aria-label': 'Zitat kopieren', onclick: async () => { try { await navigator.clipboard.writeText(`„${q.text}“ – ${draft.authors ? draft.authors + ', ' : ''}${draft.title}${q.page ? ', S. ' + q.page : ''}`); toast('Zitat kopiert.'); } catch { toast('Kopieren nicht möglich.'); } } }, '⧉'),
+          isNew ? null : h('button', { type: 'button', class: 'btn small', 'aria-label': 'Karte mit Zitat teilen', onclick: () => shareCard(draft, q) }, '🖼'),
+          h('button', { type: 'button', class: 'btn small danger', 'aria-label': 'Zitat löschen', onclick: () => { draft.quotes = qs.filter(x => x.id !== q.id); build(); } }, '🗑')))),
+      h('textarea', { class: 'in', rows: 3, placeholder: 'Lieblingsstelle eintippen …', oninput: e => { qText = e.target.value; } }, qText),
+      h('div', { class: 'row' },
+        h('input', { class: 'in', type: 'number', min: 0, inputmode: 'numeric', placeholder: 'Seite', value: qPage, style: { maxWidth: '110px' }, oninput: e => { qPage = e.target.value; } }),
+        h('button', { type: 'button', class: 'btn', onclick: () => {
+          const t = qText.trim(); if (!t) { toast('Bitte erst den Text des Zitats eintragen.'); return; }
+          (draft.quotes ||= []).push({ id: uid(), text: t, page: qPage ? Math.round(+qPage) : 0, date: todayIso() });
+          qText = ''; qPage = ''; build();
+        } }, '＋ Zitat speichern'))];
   }
 
   async function save(close, chain) {
@@ -2260,6 +2363,23 @@ function statsCard() {
       h('label', { class: 'field' }, h('span', { class: 'lbl' }, `Leseziel ${y} (Bücher)`),
         h('input', { class: 'in', type: 'number', min: 0, max: 999, value: goal || '', placeholder: 'z. B. 24', onchange: async e => { S.settings.goal = Math.max(0, Math.round(num(e.target.value, 0))); await saveSettings(); render(); } }))),
       ...(goal ? [h('div', { class: 'ybar' }, h('span', { class: 'bar' }, h('i', { style: { width: Math.min(100, done / goal * 100) + '%' } })), h('span', { class: 'small' }, `${done} / ${goal}${done >= goal ? ' 🎉' : ''}`))] : []));
+    // Plan-Hinweis: wie viele Bücher bis heute nötig wären
+    if (goal && done < goal) {
+      const now = new Date(), dayOfYear = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 864e5);
+      const plan = goal * dayOfYear / 365, diff = Math.round((done - plan) * 10) / 10;
+      card.append(h('div', { class: 'small ' + (diff >= 0 ? '' : 'muted') }, diff >= 0 ? `Du liegst ${diff === 0 ? 'genau im' : Math.abs(diff).toLocaleString('de-DE') + ' Bücher vor dem'} Plan.` : `Du liegst ${Math.abs(diff).toLocaleString('de-DE')} Bücher hinter dem Plan (bis heute wären ${plan.toFixed(1).replace('.', ',')} nötig).`));
+    }
+    // Monats- und Wochenziel
+    const now = new Date(), ym = todayIso().slice(0, 7);
+    const mon = new Date(now); mon.setDate(now.getDate() - ((now.getDay() + 6) % 7)); mon.setHours(0, 0, 0, 0);
+    const monIso = new Date(mon.getTime() - mon.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+    const inMonth = S.books.filter(b => inStat(b) && statDate(b).startsWith(ym)).length;
+    const inWeek = S.books.filter(b => inStat(b) && statDate(b) >= monIso && statDate(b) <= todayIso()).length;
+    const gm = S.settings.goalMonth || 0, gw = S.settings.goalWeek || 0;
+    const gIn = (k, label, val) => h('label', { class: 'field' }, h('span', { class: 'lbl' }, label), h('input', { class: 'in', type: 'number', min: 0, max: 99, value: val || '', placeholder: '–', onchange: async e => { S.settings[k] = Math.max(0, Math.round(num(e.target.value, 0))); await saveSettings(); render(); } }));
+    const gBar = (n, g) => h('div', { class: 'ybar' }, h('span', { class: 'bar' }, h('i', { style: { width: Math.min(100, n / g * 100) + '%' } })), h('span', { class: 'small' }, `${n} / ${g}${n >= g ? ' 🎉' : ''}`));
+    card.append(h('div', { class: 'row' }, gIn('goalMonth', 'Monatsziel (Bücher)', gm), gIn('goalWeek', 'Wochenziel (Bücher)', gw)),
+      gm ? gBar(inMonth, gm) : null, gw ? gBar(inWeek, gw) : null);
   }
   if (!read.length) { card.append(h('div', { class: 'muted small' }, 'Sobald Bücher als „Gelesen“ oder „Gehört“ markiert sind, erscheint hier deine Statistik.'), readListBlock(), journalBlock()); return card; }
   const byYear = new Map();
@@ -2284,8 +2404,38 @@ function statsCard() {
     rated.length ? h('div', { class: 'small' }, `Ø Bewertung: ${avg.toFixed(1).replace('.', ',')} ★ (${rated.length} bewertet)`) : null,
     topG ? h('div', { class: 'small' }, `Meistgelesenes Genre: ${topG[0]} (${topG[1]})`) : null,
     best.length ? h('div', { class: 'small' }, 'Beste: ' + best.map(b => `${b.title} ${stars(b.rating)}`).join(' · ')) : null,
-    readListBlock(), journalBlock());
+    statsDetail(read), readListBlock(), journalBlock());
   return card;
+}
+
+// Erweiterte Statistik: Seiten, Monate, Genres, Autor:innen (einklappbar, pro Jahr)
+function statsDetail(read) {
+  const yearsAll = [...new Set(read.map(b => statDate(b).slice(0, 4)).filter(Boolean))].sort().reverse();
+  const yr = S.statYear && (S.statYear === 'all' || yearsAll.includes(S.statYear)) ? S.statYear : (yearsAll[0] || 'all');
+  const sub = yr === 'all' ? read : read.filter(b => statDate(b).startsWith(yr));
+  const toggle = h('button', { class: 'btn small', onclick: () => { S.statsDetailOpen = !S.statsDetailOpen; render(); } }, (S.statsDetailOpen ? '▾ ' : '▸ ') + 'Mehr Statistik (Seiten, Monate, Genres, Autor:innen)');
+  if (!S.statsDetailOpen) return h('div', { class: 'col', style: { marginTop: '8px' } }, toggle);
+  const pages = sub.reduce((a, b) => a + (+b.pages || 0), 0), withP = sub.filter(b => +b.pages);
+  const longest = [...withP].sort((a, b) => b.pages - a.pages)[0];
+  const bar = (label, n, max, extra) => h('div', { class: 'ybar' }, h('span', { class: 'y', style: { width: '110px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, label), h('span', { class: 'bar' }, h('i', { style: { width: Math.max(4, n / max * 100) + '%' } })), h('span', { class: 'small' }, extra || n));
+  const top = (keyFn, k) => { const m = new Map(); sub.forEach(b => { const x = keyFn(b); if (x) m.set(x, (m.get(x) || 0) + 1); }); return [...m.entries()].sort((a, b) => b[1] - a[1] || cmpDe(a[0], b[0])).slice(0, k); };
+  const tg = top(b => canonGenre(b.genre) || 'Sonstiges', 6), ta = top(b => firstAuthor(b), 5);
+  const mon = Array(12).fill(0);
+  if (yr !== 'all') sub.forEach(b => { const m = +statDate(b).slice(5, 7); if (m >= 1 && m <= 12) mon[m - 1]++; });
+  const mmax = Math.max(1, ...mon), MN = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+  return h('div', { class: 'col', style: { marginTop: '8px' } }, toggle,
+    h('div', { class: 'chips' }, [...yearsAll, 'all'].map(y => chip(y === 'all' ? 'Gesamt' : y, yr === y, () => { S.statYear = y; render(); }))),
+    h('div', { class: 'small' }, `${sub.length} Bücher · ${pages.toLocaleString('de-DE')} Seiten` + (withP.length ? ` · Ø ${Math.round(pages / withP.length)} Seiten pro Buch` : '')),
+    longest ? h('div', { class: 'small muted' }, `Dickstes Buch: ${longest.title} (${longest.pages} S.)`) : null,
+    yr !== 'all' ? h('div', {}, h('h4', {}, 'Pro Monat ' + yr), ...mon.map((n, i) => bar(MN[i], n, mmax))) : null,
+    yr !== 'all' ? h('div', {}, h('h4', {}, 'Lesejahr ' + yr), ...MN.map((m, i) => {
+      const bs = sub.filter(b => +statDate(b).slice(5, 7) === i + 1).sort((a, b) => statDate(a).localeCompare(statDate(b)));
+      if (!bs.length) return null;
+      return h('div', { class: 'ymonth' }, h('div', { class: 'small muted' }, `${m} · ${bs.length}`),
+        h('div', { class: 'ycovers' }, bs.map(b => { const url = photoUrl(b.id, 'cover') || coverFallback(b); return h('button', { class: 'ycover', title: b.title, 'aria-label': b.title, onclick: () => openBook(b.id), style: { background: defaultColor(b) } }, url ? h('img', { src: url, alt: '', loading: 'lazy' }) : h('span', { class: 'yct' }, b.title)); })));
+    })) : null,
+    tg.length ? h('div', {}, h('h4', {}, 'Meistgelesene Genres'), ...tg.map(([g, n]) => bar(g, n, tg[0][1]))) : null,
+    ta.length ? h('div', {}, h('h4', {}, 'Meistgelesene Autor:innen'), ...ta.map(([a, n]) => bar(a, n, ta[0][1]))) : null);
 }
 
 
@@ -2556,6 +2706,29 @@ function labelCard() {
   return card;
 }
 
+// Alle Zitate (aus allen Büchern) auf einen Blick
+function quotesCard() {
+  const all = S.books.flatMap(b => (b.quotes || []).map(q => ({ ...q, b })));
+  return h('div', { class: 'card' }, h('h3', {}, '❝ Zitate'),
+    h('div', { class: 'muted small' }, all.length ? `${all.length} Zitate in ${new Set(all.map(x => x.b.id)).size} Büchern. Zitate trägst du im Buch unter „Zitate“ ein.` : 'Noch keine Zitate. Im Buch gibt es den Abschnitt „Zitate“ für deine Lieblingsstellen.'),
+    all.length ? h('button', { class: 'btn', onclick: () => {
+      const body = h('div', { class: 'col' });
+      const draw = () => {
+        const q = inp.value.trim().toLowerCase();
+        const arr = all.filter(x => !q || (x.text + ' ' + x.b.title + ' ' + (x.b.authors || '')).toLowerCase().includes(q)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        setChildren(body, ...arr.map(x => h('div', { class: 'quote' }, h('div', {}, '„' + x.text + '“'),
+          h('div', { class: 'row' }, h('span', { class: 'small muted grow' }, [x.b.title, x.b.authors, x.page ? 'S. ' + x.page : ''].filter(Boolean).join(' · ')),
+            h('button', { class: 'btn small', onclick: () => { sh.close(); openBook(x.b.id); } }, 'Buch'),
+            h('button', { class: 'btn small', 'aria-label': 'Zitat kopieren', onclick: async () => { try { await navigator.clipboard.writeText(`„${x.text}“ – ${x.b.authors ? x.b.authors + ', ' : ''}${x.b.title}${x.page ? ', S. ' + x.page : ''}`); toast('Zitat kopiert.'); } catch { toast('Kopieren nicht möglich.'); } } }, '⧉')))),
+          arr.length ? null : h('div', { class: 'hint' }, 'Keine Treffer.'));
+      };
+      const inp = h('input', { class: 'in', type: 'search', placeholder: 'Zitate durchsuchen', oninput: draw });
+      const wrap = h('div', { class: 'col' }, inp, body);
+      const sh = sheet({ title: 'Zitate', body: wrap });
+      draw();
+    } }, 'Alle Zitate anzeigen') : null);
+}
+
 function viewMore() {
   const root = h('div', { class: 'view' });
   const storage = h('div', { class: 'muted small' }, 'Speicher wird geprüft …');
@@ -2589,7 +2762,7 @@ function viewMore() {
     imp2.value = '';
   });
   root.append(
-    profileCard(), labelCard(), statsCard(), formatsCard(), seriesCard(), genreCard(), dataCard(),
+    profileCard(), labelCard(), statsCard(), quotesCard(), formatsCard(), seriesCard(), genreCard(), dataCard(),
     h('div', { class: 'card' }, h('h3', {}, '📐 Maße automatisch'), h('div', { class: 'muted small' }, 'Holt bei Büchern mit ISBN den Verlag und die echten Maße bzw. den Einband (Taschenbuch, Hardcover …) aus dem Internet. Was nicht gefunden wird, behält das Standardmaß des Formats; eigene Anpassungen bleiben unverändert.'), h('button', { class: 'btn', onclick: autoDimsAll }, 'Fehlende Maße ergänzen')),
     h('div', { class: 'card' }, h('h3', {}, '🧹 Doppelte Bücher'), h('div', { class: 'muted small' }, 'Findet Bücher, die mehrfach angelegt sind (gleiche ISBN oder gleicher Titel und Autor:in), und führt sie zusammen.'), h('div', { class: 'row wrap' }, h('button', { class: 'btn', onclick: openDuplicates }, 'Doppelte suchen'), h('button', { class: 'btn', onclick: openPlaceholders }, 'Platzhalter prüfen'))),
     h('div', { class: 'card' },

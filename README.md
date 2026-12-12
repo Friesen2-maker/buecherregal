@@ -232,3 +232,14 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 
 ## v1.31.1
 - **LICENSE-Datei** im Hauptordner (Alle Rechte vorbehalten, © 2026 Daniel Wiese; kein Kopieren/Verkaufen/kommerzielle Nutzung und keine Nutzung des Namens CLYDS ohne Erlaubnis; persönliche Nutzung der App erlaubt). Beim Hochladen auf GitHub mit in den Hauptordner legen. Keine Änderung an der App selbst.
+
+## v1.32.0
+- **Lese gerade:** Im Buch „▶ Ich lese es jetzt“ (setzt Startdatum), dann aktuelle Seite eintragen – mit Fortschrittsbalken (braucht die Seitenzahl) und „✔ Fertig gelesen“ (setzt gelesen + heutiges Datum) oder „✕ Nicht mehr lesen“. In der Bücherliste steht oben eine Karte „📖 Lese gerade“ mit Balken, Seitenfeld zum schnellen Ändern und „✔ Fertig“; dazu der Filter „📖 Lese gerade“.
+- **Zitate:** Im Buch Abschnitt „❝ Zitate“ (Text, Seite, Datum; kopieren/löschen). Unter Optionen → „❝ Zitate“ alle Zitate aller Bücher mit Suche, „Buch“ öffnet das Buch, ⧉ kopiert das Zitat mit Autor:in und Titel.
+- **Mehr Statistik** (Optionen → Lesestatistik → „▸ Mehr Statistik“): pro Jahr oder gesamt Bücher, Seiten, Ø Seiten pro Buch, dickstes Buch, Balken pro Monat, meistgelesene Genres und Autor:innen.
+- Neue Buchfelder (reading, readStart, page, quotes) sind im Backup enthalten; beim Weitergeben in ein anderes Profil wird „lese gerade“ der Aufbewahrungskopie zurückgesetzt.
+
+## v1.33.0
+- **Lesejahr mit Covern** (Optionen → Lesestatistik → „Mehr Statistik“, bei gewähltem Jahr): pro Monat die Cover der gelesenen Bücher (Tippen öffnet das Buch).
+- **Monats- und Wochenziel** neben dem Jahresziel (eigene Fortschrittsbalken; Woche = Montag bis heute) und ein **Plan-Hinweis** beim Jahresziel („X Bücher hinter/vor dem Plan“).
+- **Karte teilen:** im Buch „🖼 Karte teilen“ (Cover, Titel, Sterne, Rezensions-Auszug) bzw. 🖼 am einzelnen Zitat (Karte mit diesem Zitat) erzeugt ein PNG und öffnet das Teilen-Menü (sonst wird es heruntergeladen). Hat das Buch kein einbettbares Cover (Online-Cover blockieren oft das Einbetten), entsteht die Karte ohne Cover; mit eigenem Cover-Foto erscheint das Cover.
