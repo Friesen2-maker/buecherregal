@@ -243,3 +243,8 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 - **Lesejahr mit Covern** (Optionen → Lesestatistik → „Mehr Statistik“, bei gewähltem Jahr): pro Monat die Cover der gelesenen Bücher (Tippen öffnet das Buch).
 - **Monats- und Wochenziel** neben dem Jahresziel (eigene Fortschrittsbalken; Woche = Montag bis heute) und ein **Plan-Hinweis** beim Jahresziel („X Bücher hinter/vor dem Plan“).
 - **Karte teilen:** im Buch „🖼 Karte teilen“ (Cover, Titel, Sterne, Rezensions-Auszug) bzw. 🖼 am einzelnen Zitat (Karte mit diesem Zitat) erzeugt ein PNG und öffnet das Teilen-Menü (sonst wird es heruntergeladen). Hat das Buch kein einbettbares Cover (Online-Cover blockieren oft das Einbetten), entsteht die Karte ohne Cover; mit eigenem Cover-Foto erscheint das Cover.
+
+## v1.34.0
+- Doppelte Bücher werden besser erkannt: gleiche ISBN **oder** gleicher Titel (mit gleicher erster Autor:in) – also auch andere Ausgaben und Bücher ohne ISBN.
+- Beim Eintragen auf den Wunschzettel kommt eine Warnung, wenn du das Buch schon hast (mit Regal und Fach) oder es schon auf dem Wunschzettel steht.
+- Wird ein neues Buch gespeichert, das noch auf dem Wunschzettel steht, fragt die App, ob der Wunsch entfernt werden soll.

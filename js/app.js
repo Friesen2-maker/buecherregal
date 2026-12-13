@@ -913,6 +913,18 @@ function openAuthors() {
   const s = sheet({ title: 'Autor:innen', body });
 }
 
+// Doppelte erkennen: gleiche ISBN oder gleicher Titel (und gleiche erste Autor:in, wenn beide eine haben)
+const normT = x => (x || '').toLowerCase().replace(/[^a-z0-9äöüß]+/g, ' ').trim();
+function sameBook(a, b) {
+  const ia = normalizeIsbn(a.isbn), ib = normalizeIsbn(b.isbn);
+  if (ia && ib && ia === ib) return true;
+  if (!normT(a.title) || normT(a.title) !== normT(b.title)) return false;
+  const fa = spellKey(String(a.authors || '').split(/[,;&]| und /)[0]), fb = spellKey(String(b.authors || '').split(/[,;&]| und /)[0]);
+  return !fa || !fb || fa === fb;
+}
+const findOwnedDup = (x, ignoreId) => S.books.find(b => b.id !== ignoreId && sameBook(x, b));
+const findWishDup = (x, ignoreId) => S.wishes.find(w => w.id !== ignoreId && sameBook(x, w));
+
 function authorSheet(name) {
   const own = S.books.filter(b => spellKey(firstAuthor(b)) === spellKey(name)).sort((a, b) => cmpDe(a.series, b.series) || (a.seriesNo || 0) - (b.seriesNo || 0) || cmpDe(a.title, b.title));
   const res = h('div', { class: 'col' });
@@ -1431,6 +1443,10 @@ function bookSheet(draft, isNew, opts = {}) {
     draft.thicknessCm = clamp(draft.thicknessCm || 2.5, 0.3, 12);
     if (isDigital(draft)) { draft.shelfId = null; draft.fach = null; delete draft.anchor; }
     draft.genre = canonGenre(draft.genre);
+    // Doppelt? (gleiche ISBN wurde schon beim Scannen abgefragt)
+    const dup = isNew && findOwnedDup(draft, draft.id);
+    const asked = dup && normalizeIsbn(dup.isbn) && normalizeIsbn(dup.isbn) === normalizeIsbn(draft.isbn);
+    if (dup && !asked && !(await confirmDlg(`„${dup.title}“ hast du schon: ${whereIs(dup)}. Trotzdem noch einmal anlegen?`, 'Ja, anlegen'))) return;
     const i = S.books.findIndex(b => b.id === draft.id);
     if (i >= 0) S.books[i] = draft; else S.books.push(draft);
     await saveBook(draft);
@@ -1438,6 +1454,10 @@ function bookSheet(draft, isNew, opts = {}) {
     close();
     render();
     toast(isNew ? 'Buch gespeichert (liegt auf dem Stapel).' : 'Gespeichert.');
+    const wish = isNew && findWishDup(draft);
+    if (wish && await confirmDlg(`„${wish.title}“ steht noch auf dem Wunschzettel. Dort entfernen?`, 'Entfernen')) {
+      S.wishes = S.wishes.filter(x => x.id !== wish.id); await removePhoto(wish.id, 'wish'); await saveWishes(); render();
+    }
     if (chain) scanFlow();
   }
 
@@ -2101,6 +2121,9 @@ function wishEdit(w, isNew, autoLookup) {
       { label: 'Abbrechen', onclick: c => c(true) },
       { label: 'Speichern', kind: 'primary', onclick: async c => {
         if (!d.title && !d.isbn) { toast('Bitte Titel oder ISBN angeben.'); return; }
+        const own = findOwnedDup(d), onList = isNew && findWishDup(d, d.id);
+        if (own && !(await confirmDlg(`„${own.title}“ hast du schon: ${whereIs(own)}. Trotzdem auf den Wunschzettel?`, 'Ja, merken'))) return;
+        if (onList && !own && !(await confirmDlg(`„${onList.title}“ steht schon auf dem Wunschzettel. Trotzdem ein zweites Mal eintragen?`, 'Ja, eintragen'))) return;
         const i = S.wishes.findIndex(x => x.id === d.id);
         if (i >= 0) S.wishes[i] = d; else S.wishes.unshift(d);
         await saveWishes(); c(); render();
