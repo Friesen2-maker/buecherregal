@@ -314,27 +314,54 @@ export async function searchAuthor(name, lang = 'all') {
 }
 
 
-// Erkunden: neueste Bücher zu einem Genre/Suchbegriff (Google Books, ohne Schlüssel). q = fertige Suchanfrage, z. B. subject:romance
-export async function exploreBooks(q, lang = 'de', start = 0) {
+// Erkunden: neueste Bücher zu einem Genre/Suchbegriff. q = fertige Suchanfrage, z. B. subject:romance
+// Google Books zuerst (ohne Schlüssel, oft HTTP 429 = Tageslimit); dann Open Library als Ersatz.
+async function exploreGoogle(q, lang, start) {
   const url = 'https://www.googleapis.com/books/v1/volumes?q=' + encodeURIComponent(q) + '&orderBy=newest&printType=books&maxResults=20&startIndex=' + start + (lang && lang !== 'all' ? '&langRestrict=' + lang : '');
   const r = await net(url);
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const j = await r.json();
-  const raw = j.items || [], seen = new Set(), items = [];
+  const raw = j.items || [], items = [];
   for (const it of raw) {
     const v = it.volumeInfo || {};
     const id13 = (v.industryIdentifiers || []).find(x => x.type === 'ISBN_13');
     if (!id13 || !v.title) continue;
-    const key = norm(v.title.split(/[:(]/)[0]) + '|' + norm((v.authors || [])[0] || '');
-    if (seen.has(key)) continue;
-    seen.add(key);
     items.push({
       isbn: id13.identifier, title: v.title, authors: (v.authors || []).join(', '), pages: v.pageCount || 0, lang: v.language || '',
       coverUrl: v.imageLinks && it.id ? 'https://books.google.com/books/content?id=' + it.id + '&printsec=frontcover&img=1&zoom=1' : '',
       year: (v.publishedDate || '').slice(0, 4),
     });
   }
-  return { items, more: raw.length >= 20 };
+  return { items, more: raw.length >= 20, source: 'Google Books' };
+}
+async function exploreOpenLib(q, lang, start) {
+  const OL = { de: 'ger', en: 'eng' };
+  const url = 'https://openlibrary.org/search.json?q=' + encodeURIComponent(q) + '&sort=new&limit=20&offset=' + start + (OL[lang] ? '&language=' + OL[lang] : '')
+    + '&fields=title,author_name,isbn,first_publish_year,cover_i,number_of_pages_median';
+  const r = await net(url);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const j = await r.json();
+  const raw = j.docs || [], items = [];
+  for (const d of raw) {
+    const isbn = (d.isbn || []).find(x => /^97[89]\d{10}$/.test(x));
+    if (!isbn || !d.title) continue;
+    items.push({
+      isbn, title: d.title, authors: (d.author_name || []).slice(0, 2).join(', '), pages: d.number_of_pages_median || 0, lang: '',
+      coverUrl: d.cover_i ? 'https://covers.openlibrary.org/b/id/' + d.cover_i + '-M.jpg' : 'https://covers.openlibrary.org/b/isbn/' + isbn + '-M.jpg?default=false',
+      year: d.first_publish_year ? String(d.first_publish_year) : '',
+    });
+  }
+  return { items, more: raw.length >= 20, source: 'Open Library' };
+}
+export async function exploreBooks(q, lang = 'de', start = 0) {
+  let res, gErr = '';
+  try { res = await exploreGoogle(q, lang, start); } catch (e) { gErr = e.message || String(e); }
+  if (!res || (!res.items.length && start === 0)) {
+    try { const o = await exploreOpenLib(q, lang, start); if (o.items.length || !res) res = o; } catch (e) { if (!res) throw new Error((gErr ? 'Google: ' + gErr + '; ' : '') + 'Open Library: ' + (e.message || e)); }
+  }
+  const seen = new Set();
+  res.items = res.items.filter(x => { const k = norm(x.title.split(/[:(]/)[0]) + '|' + norm((x.authors || '').split(',')[0]); if (seen.has(k)) return false; seen.add(k); return true; });
+  return res;
 }
 
 // Ausgaben eines Titels in einer Sprache (z. B. deutsche Übersetzung eines englischen Buchs). Übersetzungen tragen oft einen anderen Titel – dann findet das nichts.

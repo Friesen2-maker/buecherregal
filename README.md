@@ -253,3 +253,6 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 - **Erkunden nach Genre:** Im Reiter „Wunsch“ gibt es oben den Knopf „🧭 Erkunden nach Genre“. Genre per Chip wählen (Liebesroman, Dark Romance, Romantasy, Fantasy, Thriller, Krimi, Jugendbuch, Science Fiction, Sport-Romance, Horror) oder ein eigenes Stichwort eintippen und jederzeit wechseln. Sprache Deutsch/Englisch/Alle, neueste Bücher zuerst, „Mehr laden“.
 - Treffer zeigen Cover, Titel, Autor:in, Jahr. „+ Wunsch“ setzt das Buch auf den Wunschzettel; Bücher im Regal oder schon auf dem Wunschzettel sind markiert.
 - Daten kommen aus Google Books (Internet nötig, kein Schlüssel). Die Genre-Zuordnung dort ist nicht immer sauber; „BookTok“-Listen gibt es nicht.
+
+## v1.35.1
+- Erkunden: Antwortet Google Books mit „HTTP 429“ (Tageslimit ohne Schlüssel), nutzt die App automatisch Open Library als Ersatz. Die Fehlermeldung ist genauer (Mobilfunk-Sperre/kein Internet vs. Datenbank antwortet nicht), unter den Treffern steht die Quelle.

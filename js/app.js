@@ -2205,12 +2205,12 @@ function openExplore() {
     if (reset) { st.start = 0; grid.replaceChildren(); moreBox.replaceChildren(); }
     msg.textContent = 'Suche …';
     try {
-      const { items, more } = await exploreBooks(st.q, st.lang, st.start);
+      const { items, more, source } = await exploreBooks(st.q, st.lang, st.start);
       st.start += 20;
       grid.append(...items.map(card));
-      msg.textContent = grid.children.length ? `${st.label || 'Treffer'} – neueste zuerst (Google Books)` : 'Nichts gefunden. Anderes Genre, andere Sprache („Alle“) oder ein eigenes Stichwort probieren.';
+      msg.textContent = grid.children.length ? `${st.label || 'Treffer'} – neueste zuerst (${source})` : 'Nichts gefunden. Anderes Genre, andere Sprache („Alle“) oder ein eigenes Stichwort probieren.';
       moreBox.replaceChildren(more ? h('button', { class: 'btn', onclick: () => load(false) }, 'Mehr laden') : '');
-    } catch (e) { msg.textContent = 'Keine Verbindung oder Internetzugriff gesperrt (' + (e.message || e) + ').'; }
+    } catch (e) { msg.textContent = (/offline|nicht erlaubt/.test(e.message || '') ? 'Kein Internet oder Mobilfunk-Sperre in den Optionen.' : 'Die Buchdatenbanken antworten gerade nicht (' + (e.message || e) + '). Später noch einmal versuchen.'); }
     st.busy = false;
   }
   drawChips(); drawLang();
@@ -2218,7 +2218,7 @@ function openExplore() {
     title: '🧭 Erkunden', wide: true,
     body: h('div', { class: 'col' }, chipsRow, h('div', { class: 'row' }, custom, h('button', { class: 'btn', onclick: go }, 'Suchen')),
       h('div', { class: 'muted small' }, 'Sprache:'), langRow, msg, grid, moreBox,
-      h('div', { class: 'muted small' }, 'Die Treffer kommen aus Google Books und sind nicht immer sauber nach Genre sortiert. Bei „+ Wunsch“ landet das Buch auf dem Wunschzettel.')),
+      h('div', { class: 'muted small' }, 'Die Treffer kommen aus Google Books, bei Tageslimit (HTTP 429) aus Open Library, und sind nicht immer sauber nach Genre sortiert. Bei „+ Wunsch“ landet das Buch auf dem Wunschzettel.')),
     actions: [{ label: 'Schließen', onclick: c => c(true) }],
   });
   if (st.q) load(true); else msg.textContent = 'Wähle oben ein Genre oder gib ein eigenes Stichwort ein.';
