@@ -248,3 +248,8 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 - Doppelte Bücher werden besser erkannt: gleiche ISBN **oder** gleicher Titel (mit gleicher erster Autor:in) – also auch andere Ausgaben und Bücher ohne ISBN.
 - Beim Eintragen auf den Wunschzettel kommt eine Warnung, wenn du das Buch schon hast (mit Regal und Fach) oder es schon auf dem Wunschzettel steht.
 - Wird ein neues Buch gespeichert, das noch auf dem Wunschzettel steht, fragt die App, ob der Wunsch entfernt werden soll.
+
+## v1.35.0
+- **Erkunden nach Genre:** Im Reiter „Wunsch“ gibt es oben den Knopf „🧭 Erkunden nach Genre“. Genre per Chip wählen (Liebesroman, Dark Romance, Romantasy, Fantasy, Thriller, Krimi, Jugendbuch, Science Fiction, Sport-Romance, Horror) oder ein eigenes Stichwort eintippen und jederzeit wechseln. Sprache Deutsch/Englisch/Alle, neueste Bücher zuerst, „Mehr laden“.
+- Treffer zeigen Cover, Titel, Autor:in, Jahr. „+ Wunsch“ setzt das Buch auf den Wunschzettel; Bücher im Regal oder schon auf dem Wunschzettel sind markiert.
+- Daten kommen aus Google Books (Internet nötig, kein Schlüssel). Die Genre-Zuordnung dort ist nicht immer sauber; „BookTok“-Listen gibt es nicht.

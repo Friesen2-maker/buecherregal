@@ -313,6 +313,30 @@ export async function searchAuthor(name, lang = 'all') {
   return [...out.values()].sort((a, b) => (b.year || '').localeCompare(a.year || '')).slice(0, 60);
 }
 
+
+// Erkunden: neueste Bücher zu einem Genre/Suchbegriff (Google Books, ohne Schlüssel). q = fertige Suchanfrage, z. B. subject:romance
+export async function exploreBooks(q, lang = 'de', start = 0) {
+  const url = 'https://www.googleapis.com/books/v1/volumes?q=' + encodeURIComponent(q) + '&orderBy=newest&printType=books&maxResults=20&startIndex=' + start + (lang && lang !== 'all' ? '&langRestrict=' + lang : '');
+  const r = await net(url);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const j = await r.json();
+  const raw = j.items || [], seen = new Set(), items = [];
+  for (const it of raw) {
+    const v = it.volumeInfo || {};
+    const id13 = (v.industryIdentifiers || []).find(x => x.type === 'ISBN_13');
+    if (!id13 || !v.title) continue;
+    const key = norm(v.title.split(/[:(]/)[0]) + '|' + norm((v.authors || [])[0] || '');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push({
+      isbn: id13.identifier, title: v.title, authors: (v.authors || []).join(', '), pages: v.pageCount || 0, lang: v.language || '',
+      coverUrl: v.imageLinks && it.id ? 'https://books.google.com/books/content?id=' + it.id + '&printsec=frontcover&img=1&zoom=1' : '',
+      year: (v.publishedDate || '').slice(0, 4),
+    });
+  }
+  return { items, more: raw.length >= 20 };
+}
+
 // Ausgaben eines Titels in einer Sprache (z. B. deutsche Übersetzung eines englischen Buchs). Übersetzungen tragen oft einen anderen Titel – dann findet das nichts.
 export async function searchEditions(title, authors, lang = 'de') {
   const t = String(title || '').split(/[:(]/)[0].trim();

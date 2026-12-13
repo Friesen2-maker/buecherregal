@@ -3,7 +3,7 @@ import { VERSION } from './version.js';
 import { h, setChildren, uid, clamp, fmtCm, num, normalizeIsbn, thaliaUrl, amazonUrl, amazonReviewsUrl, avgColor, blobToDataURL, dataURLToBlob, byOrder } from './util.js';
 import { db, putBookInto, photosOfBooks, getFrom, readProfileDb, writeProfileDb, setMetaIn } from './db.js';
 import { toast, toastKeep, sheet, confirmDlg } from './ui.js';
-import { lookupIsbn, isbn13to10, fetchCoverBlob, searchBook, searchAuthor, searchEditions, searchSeries, bestCover, coverChoices, setNetGuard } from './meta.js';
+import { lookupIsbn, exploreBooks, isbn13to10, fetchCoverBlob, searchBook, searchAuthor, searchEditions, searchSeries, bestCover, coverChoices, setNetGuard } from './meta.js';
 import { scanBarcode, scannerSupported } from './scan.js';
 import { readIsbnsFromPhoto } from './ocr.js';
 import { playIntro } from './intro.js';
@@ -2147,6 +2147,7 @@ async function buyWish(w) {
 
 function viewWish() {
   const root = h('div', { class: 'view' });
+  root.append(h('button', { class: 'btn big', onclick: openExplore }, '🧭 Erkunden nach Genre'));
   root.append(h('div', { class: 'muted small' }, `${S.wishes.length} Wünsche. Tippe einen Eintrag an, um ihn bei Thalia/Amazon zu suchen oder als gekauft zu markieren.`));
   if (!S.wishes.length) root.append(h('div', { class: 'hint' }, 'Der Wunschzettel ist leer. Tippe auf „+“ und scanne oder fotografiere die ISBN oder tippe den Titel ein.'));
   S.wishes.forEach(w => {
@@ -2169,6 +2170,58 @@ function viewWish() {
   });
   root.append(h('button', { class: 'fab', 'aria-label': 'Wunsch hinzufügen', onclick: openWishAdd }, '+'));
   return root;
+}
+
+// ---------------------------------------------------------------- Erkunden nach Genre
+const EXPLORE = [
+  ['Liebesroman', 'subject:romance'], ['Dark Romance', '"dark romance"'], ['Romantasy', 'romantasy'], ['Fantasy', 'subject:fantasy'],
+  ['Thriller', 'subject:thriller'], ['Krimi', 'subject:mystery'], ['Jugendbuch', 'subject:"young adult fiction"'], ['Science Fiction', 'subject:"science fiction"'],
+  ['Sport-Romance', '"sports romance"'], ['Horror', 'subject:horror'],
+];
+function openExplore() {
+  const st = { label: S.settings.exploreGenre || '', q: '', lang: S.settings.exploreLang || 'de', start: 0, busy: false };
+  const preset = EXPLORE.find(p => p[0] === st.label); if (preset) st.q = preset[1]; else st.label = '';
+  const LANG = { de: 'Deutsch', en: 'Englisch', all: 'Alle' };
+  const chipsRow = h('div', { class: 'chips' }), langRow = h('div', { class: 'chips' }), grid = h('div', { class: 'xgrid' }), msg = h('div', { class: 'muted small' }), moreBox = h('div', {});
+  const custom = h('input', { class: 'in', type: 'search', placeholder: 'Eigenes Genre oder Stichwort, z. B. Enemies to Lovers', onkeydown: e => { if (e.key === 'Enter') go(); } });
+  const pick = (label, q) => { st.label = label; st.q = q; S.settings.exploreGenre = EXPLORE.some(p => p[0] === label) ? label : ''; saveSettings(); drawChips(); load(true); };
+  const go = () => { const t = custom.value.trim(); if (t) pick(t, t); };
+  function drawChips() { setChildren(chipsRow, ...EXPLORE.map(([l, q]) => chip(l, st.label === l, () => { custom.value = ''; pick(l, q); }))); }
+  function drawLang() { setChildren(langRow, ...Object.entries(LANG).map(([k, t]) => chip(t, st.lang === k, () => { st.lang = k; S.settings.exploreLang = k; saveSettings(); drawLang(); if (st.q) load(true); }))); }
+  const card = r => {
+    const own = findOwnedDup(r), onList = findWishDup(r);
+    const btn = own ? h('div', { class: 'small muted' }, '✓ im Regal') : onList ? h('div', { class: 'small muted' }, '✓ Wunsch')
+      : h('button', { class: 'btn small', onclick: async e => {
+        S.wishes.unshift({ ...newWish(), title: r.title, authors: r.authors, isbn: r.isbn, coverUrl: r.coverUrl }); await saveWishes();
+        e.target.replaceWith(h('div', { class: 'small muted' }, '✓ Wunsch')); toast('→ Wunschzettel'); render();
+      } }, '+ Wunsch');
+    return h('div', { class: 'xcard' },
+      r.coverUrl ? h('img', { class: 'xcover', src: r.coverUrl, alt: '', loading: 'lazy' }) : h('div', { class: 'xcover ph' }, '📖'),
+      h('div', { class: 'xt' }, r.title), h('div', { class: 'small muted' }, [r.authors, r.year].filter(Boolean).join(' · ')), btn);
+  };
+  async function load(reset) {
+    if (st.busy || !st.q) return;
+    st.busy = true;
+    if (reset) { st.start = 0; grid.replaceChildren(); moreBox.replaceChildren(); }
+    msg.textContent = 'Suche …';
+    try {
+      const { items, more } = await exploreBooks(st.q, st.lang, st.start);
+      st.start += 20;
+      grid.append(...items.map(card));
+      msg.textContent = grid.children.length ? `${st.label || 'Treffer'} – neueste zuerst (Google Books)` : 'Nichts gefunden. Anderes Genre, andere Sprache („Alle“) oder ein eigenes Stichwort probieren.';
+      moreBox.replaceChildren(more ? h('button', { class: 'btn', onclick: () => load(false) }, 'Mehr laden') : '');
+    } catch (e) { msg.textContent = 'Keine Verbindung oder Internetzugriff gesperrt (' + (e.message || e) + ').'; }
+    st.busy = false;
+  }
+  drawChips(); drawLang();
+  sheet({
+    title: '🧭 Erkunden', wide: true,
+    body: h('div', { class: 'col' }, chipsRow, h('div', { class: 'row' }, custom, h('button', { class: 'btn', onclick: go }, 'Suchen')),
+      h('div', { class: 'muted small' }, 'Sprache:'), langRow, msg, grid, moreBox,
+      h('div', { class: 'muted small' }, 'Die Treffer kommen aus Google Books und sind nicht immer sauber nach Genre sortiert. Bei „+ Wunsch“ landet das Buch auf dem Wunschzettel.')),
+    actions: [{ label: 'Schließen', onclick: c => c(true) }],
+  });
+  if (st.q) load(true); else msg.textContent = 'Wähle oben ein Genre oder gib ein eigenes Stichwort ein.';
 }
 
 // ---------------------------------------------------------------- Backup / Mehr
