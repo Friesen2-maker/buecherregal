@@ -9,9 +9,19 @@ function parseCm(v) {
 // Alle Internetzugriffe laufen über net(): so kann die App bei Mobilfunk nachfragen (Datensparen)
 let guard = async () => true;
 export const setNetGuard = f => { guard = f; };
+// Optionaler Google-Books-Schlüssel (nur lokal gespeichert, nicht im Code): erhöht das Tageslimit
+let gKey = '';
+export const setGoogleKey = k => { gKey = String(k || '').trim(); };
+export async function testGoogleKey() {
+  try {
+    const r = await net('https://www.googleapis.com/books/v1/volumes?q=isbn:9783551354013&maxResults=1');
+    return r.ok ? 'ok' : 'HTTP ' + r.status;
+  } catch (e) { return e.message || String(e); }
+}
 async function net(url, opts) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('offline'); // kein Netz (nicht mit Mobilfunk-Sperre verwechseln)
   if (!(await guard())) throw new Error('Internetzugriff nicht erlaubt');
+  if (gKey && url.startsWith('https://www.googleapis.com/books/')) url += (url.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(gKey);
   return fetch(url, opts);
 }
 
@@ -290,10 +300,11 @@ export async function searchAuthor(name, lang = 'all') {
   const surname = n.split(' ').pop();
   const out = new Map();
   const langs = lang === 'all' ? ['de', 'en', ''] : [lang];
+  let source = 'Google Books', err = '';
   for (const lg of langs) {
     try {
       const r = await net('https://www.googleapis.com/books/v1/volumes?q=' + encodeURIComponent('inauthor:"' + name + '"') + '&maxResults=40&printType=books&orderBy=relevance' + (lg ? '&langRestrict=' + lg : ''));
-      if (!r.ok) continue;
+      if (!r.ok) { err = 'HTTP ' + r.status; continue; }
       const j = await r.json();
       for (const it of j.items || []) {
         const v = it.volumeInfo || {};
@@ -308,11 +319,32 @@ export async function searchAuthor(name, lang = 'all') {
           year: (v.publishedDate || '').slice(0, 4),
         });
       }
-    } catch { /* offline */ }
+    } catch (e) { err = e.message || String(e); }
   }
-  return [...out.values()].sort((a, b) => (b.year || '').localeCompare(a.year || '')).slice(0, 60);
+  // Ersatz: Open Library, wenn Google nichts liefert (z. B. HTTP 429 = Tageslimit)
+  if (!out.size) {
+    const OL = { de: 'ger', en: 'eng' };
+    for (const lg of langs) {
+      try {
+        const r = await net('https://openlibrary.org/search.json?author=' + encodeURIComponent(name) + '&sort=new&limit=60' + (OL[lg] ? '&language=' + OL[lg] : '') + '&fields=title,author_name,isbn,first_publish_year,cover_i,number_of_pages_median');
+        if (!r.ok) { err = err || 'HTTP ' + r.status; continue; }
+        const j = await r.json();
+        for (const d of j.docs || []) {
+          const isbn = (d.isbn || []).find(x => /^97[89]\d{10}$/.test(x));
+          if (!isbn || !d.title || !(d.author_name || []).some(a => norm(a).includes(surname))) continue;
+          const key = norm(d.title.split(/[:(]/)[0]) + '|' + lg;
+          if (out.has(key)) continue;
+          out.set(key, { isbn, title: d.title, authors: (d.author_name || []).slice(0, 2).join(', '), pages: d.number_of_pages_median || 0, lang: OL[lg] ? lg : '',
+            coverUrl: d.cover_i ? 'https://covers.openlibrary.org/b/id/' + d.cover_i + '-M.jpg' : '', year: d.first_publish_year ? String(d.first_publish_year) : '' });
+        }
+        source = 'Open Library';
+      } catch (e) { err = err || e.message || String(e); }
+    }
+  }
+  const list = [...out.values()].sort((a, b) => (b.year || '').localeCompare(a.year || '')).slice(0, 60);
+  list.source = out.size ? source : ''; list.err = out.size ? '' : err;
+  return list;
 }
-
 
 // Erkunden: neueste Bücher zu einem Genre/Suchbegriff. q = fertige Suchanfrage, z. B. subject:romance
 // Google Books zuerst (ohne Schlüssel, oft HTTP 429 = Tageslimit); dann Open Library als Ersatz.

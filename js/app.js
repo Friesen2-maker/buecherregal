@@ -3,7 +3,7 @@ import { VERSION } from './version.js';
 import { h, setChildren, uid, clamp, fmtCm, num, normalizeIsbn, thaliaUrl, amazonUrl, amazonReviewsUrl, avgColor, blobToDataURL, dataURLToBlob, byOrder } from './util.js';
 import { db, putBookInto, photosOfBooks, getFrom, readProfileDb, writeProfileDb, setMetaIn } from './db.js';
 import { toast, toastKeep, sheet, confirmDlg } from './ui.js';
-import { lookupIsbn, exploreBooks, isbn13to10, fetchCoverBlob, searchBook, searchAuthor, searchEditions, searchSeries, bestCover, coverChoices, setNetGuard } from './meta.js';
+import { lookupIsbn, exploreBooks, isbn13to10, fetchCoverBlob, searchBook, searchAuthor, searchEditions, searchSeries, bestCover, coverChoices, setNetGuard, setGoogleKey, testGoogleKey } from './meta.js';
 import { scanBarcode, scannerSupported } from './scan.js';
 import { readIsbnsFromPhoto } from './ocr.js';
 import { playIntro } from './intro.js';
@@ -966,8 +966,8 @@ function authorSheet(name) {
       ev.target.disabled = true; res.replaceChildren(h('div', { class: 'muted small' }, 'Suche läuft …'));
       const all = await searchAuthor(name, opt.lang);
       const list = opt.showOwned ? all : all.filter(r => !owned(r));
-      if (!list.length) { res.replaceChildren(h('div', { class: 'hint' }, all.length ? 'Alle gefundenen Bücher sind schon im Bestand (Haken oben setzen, um sie trotzdem zu sehen).' : 'Nichts gefunden (oder keine Internetverbindung).')); ev.target.disabled = false; return; }
-      res.replaceChildren(h('div', { class: 'muted small' }, `${list.length} Treffer (${LANG[opt.lang]}) laut Google Books – nicht vollständig, evtl. andere Ausgaben:`), ...list.map(rowFor));
+      if (!list.length) { res.replaceChildren(h('div', { class: 'hint' }, all.length ? 'Alle gefundenen Bücher sind schon im Bestand (Haken oben setzen, um sie trotzdem zu sehen).' : (all.err ? `Die Buchdatenbanken antworten gerade nicht (${all.err}). Später noch einmal versuchen oder die Shop-Links unten nutzen.` : 'Nichts gefunden. Andere Sprache („Alle“) probieren oder die Shop-Links unten nutzen.'))); ev.target.disabled = false; return; }
+      res.replaceChildren(h('div', { class: 'muted small' }, `${list.length} Treffer (${LANG[opt.lang]}) laut ${all.source} – nicht vollständig, evtl. andere Ausgaben:`), ...list.map(rowFor));
       ev.target.disabled = false;
     } }, `🔎 Bücher von ${name} suchen`),
     h('h3', {}, 'In Shops nachsehen'),
@@ -2775,6 +2775,31 @@ function dataCard() {
 }
 
 // Optionen → Anzeige & Beschriftung
+// Google-Books-Schlüssel (optional, nur auf diesem Gerät gespeichert – nicht in Backups)
+function keyCard() {
+  const inp = h('input', { class: 'in', type: 'password', autocomplete: 'off', placeholder: 'API-Schlüssel einfügen', value: getKey() });
+  const st = h('div', { class: 'small muted' }, getKey() ? 'Schlüssel gespeichert.' : 'Kein Schlüssel – die App nutzt das kleine Gratis-Limit von Google.');
+  const save = v => { try { v ? localStorage.setItem(KEYNAME, v) : localStorage.removeItem(KEYNAME); } catch { toast('Speichern nicht möglich.'); return false; } setGoogleKey(v); return true; };
+  const test = async () => {
+    st.textContent = 'Teste …'; const r = await testGoogleKey();
+    st.textContent = r === 'ok' ? '✓ Schlüssel funktioniert.' : r === 'HTTP 400' ? '✗ Schlüssel ungültig (Tippfehler?).' : r === 'HTTP 403' ? '✗ Abgelehnt: Books API nicht aktiviert oder Einschränkung (Website-Adresse) falsch.' : r === 'HTTP 429' ? '✗ Tageslimit erreicht.' : '✗ ' + r;
+  };
+  return h('div', { class: 'card' }, h('h3', {}, '🔑 Google-Books-Schlüssel (optional)'),
+    h('div', { class: 'muted small' }, 'Ohne Schlüssel liefert Google oft „HTTP 429“ (Tageslimit). Mit eigenem, kostenlosem Schlüssel klappen Erkunden und Autorensuche zuverlässiger. Der Schlüssel bleibt nur auf diesem Gerät und steht nicht in der App und nicht in Backups.'),
+    inp, h('div', { class: 'row wrap' },
+      h('button', { class: 'btn primary', onclick: async () => { if (save(inp.value.trim())) { toast('Gespeichert.'); await test(); } } }, 'Speichern & testen'),
+      h('button', { class: 'btn', onclick: () => { inp.value = ''; save(''); st.textContent = 'Schlüssel entfernt.'; } }, 'Entfernen')),
+    st,
+    h('details', {}, h('summary', {}, 'Anleitung: Schlüssel erstellen'), h('ol', { class: 'small' },
+      h('li', {}, 'Am PC console.cloud.google.com öffnen und mit einem Google-Konto anmelden.'),
+      h('li', {}, 'Oben auf die Projektauswahl klicken → „Neues Projekt“ → Name z. B. „Buecherregal“ → „Erstellen“.'),
+      h('li', {}, 'Menü „APIs & Dienste“ → „Bibliothek“ → „Books API“ suchen → „Aktivieren“.'),
+      h('li', {}, 'Menü „APIs & Dienste“ → „Anmeldedaten“ → „Anmeldedaten erstellen“ → „API-Schlüssel“. Den Schlüssel kopieren.'),
+      h('li', {}, 'Auf den Schlüssel klicken → „Anwendungseinschränkungen“: „Websites“ wählen und die Adresse deiner App eintragen, z. B. https://DEINNAME.github.io/* . „API-Einschränkungen“: „Schlüssel einschränken“ → nur „Books API“. Speichern.'),
+      h('li', {}, 'Schlüssel hier einfügen (am Handy per Teilen/Kopieren) und „Speichern & testen“.'),
+      h('li', {}, 'Verlangt Google eine Zahlungsmethode, abbrechen – die Books API braucht für normale Nutzung keine.'))));
+}
+
 function labelCard() {
   const card = h('div', { class: 'card' });
   const set = async (k, v) => { S.settings[k] = v; await saveSettings(); build(); };
@@ -2864,7 +2889,7 @@ function viewMore() {
     imp2.value = '';
   });
   root.append(
-    profileCard(), labelCard(), statsCard(), quotesCard(), formatsCard(), seriesCard(), genreCard(), dataCard(),
+    profileCard(), labelCard(), keyCard(), statsCard(), quotesCard(), formatsCard(), seriesCard(), genreCard(), dataCard(),
     h('div', { class: 'card' }, h('h3', {}, '📐 Maße automatisch'), h('div', { class: 'muted small' }, 'Holt bei Büchern mit ISBN den Verlag und die echten Maße bzw. den Einband (Taschenbuch, Hardcover …) aus dem Internet. Was nicht gefunden wird, behält das Standardmaß des Formats; eigene Anpassungen bleiben unverändert.'), h('button', { class: 'btn', onclick: autoDimsAll }, 'Fehlende Maße ergänzen')),
     h('div', { class: 'card' }, h('h3', {}, '🧹 Doppelte Bücher'), h('div', { class: 'muted small' }, 'Findet Bücher, die mehrfach angelegt sind (gleiche ISBN oder gleicher Titel und Autor:in), und führt sie zusammen.'), h('div', { class: 'row wrap' }, h('button', { class: 'btn', onclick: openDuplicates }, 'Doppelte suchen'), h('button', { class: 'btn', onclick: openPlaceholders }, 'Platzhalter prüfen'))),
     h('div', { class: 'card' },
@@ -2927,6 +2952,9 @@ async function netGuard() {
   return netAsk.pending;
 }
 setNetGuard(netGuard);
+const KEYNAME = 'br_google_key';
+const getKey = () => { try { return localStorage.getItem(KEYNAME) || ''; } catch { return ''; } };
+setGoogleKey(getKey());
 const ocrCached = async () => { try { return !!(await caches.match('./vendor/ocr/eng.traineddata.gz', { ignoreSearch: true })); } catch { return false; } };
 async function ocrAllowed() {
   if (await ocrCached()) return true;
@@ -2969,5 +2997,5 @@ async function init() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
-window.BR = { openGenres, normalizeGenres, canonGenre, openPlaceholders, isPlaceholder, seriesCard, importBookList, S, render, newBook, saveBook, placeBook, setPhoto, buildBackupBlob, importBackupText, applyPlacements, autoSort, openBook, openAutoSort, openAddMenu, PRESETS, newShelfFrom, saveShelf };
+window.BR = { authorSheet, openGenres, normalizeGenres, canonGenre, openPlaceholders, isPlaceholder, seriesCard, importBookList, S, render, newBook, saveBook, placeBook, setPhoto, buildBackupBlob, importBackupText, applyPlacements, autoSort, openBook, openAutoSort, openAddMenu, PRESETS, newShelfFrom, saveShelf };
 init();

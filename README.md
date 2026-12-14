@@ -260,3 +260,9 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 ## v1.36.0
 - Erkunden: Antippen eines Buchs öffnet eine Detailansicht mit größerem Cover und Links zur Quellseite (Google Books, Open Library), Thalia, Amazon und Goodreads.
 - Fehlende Cover: Die App probiert automatisch ein zweites Cover (Open Library per ISBN) und zeigt sonst den Titel als Platzhalter.
+
+## v1.36.1
+- Autorensuche („Bücher von … suchen“): Liefert Google Books nichts (z. B. HTTP 429 = Tageslimit), nutzt die App Open Library als Ersatz. Die Meldung unterscheidet jetzt „Datenbank antwortet nicht“ von „nichts gefunden“; über den Treffern steht die Quelle.
+
+## v1.37.0
+- **Google-Books-Schlüssel (optional):** In den Optionen neue Karte „🔑 Google-Books-Schlüssel“ mit Anleitung (Google Cloud Console). Der eigene, kostenlose Schlüssel erhöht das Tageslimit; Erkunden, Autorensuche, ISBN-Suche und Cover nutzen ihn automatisch. „Speichern & testen“ zeigt, ob er funktioniert. Der Schlüssel wird nur auf dem Gerät gespeichert (nicht im Code, nicht in Backups).
