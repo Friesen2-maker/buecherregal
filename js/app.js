@@ -2188,27 +2188,53 @@ function openExplore() {
   const go = () => { const t = custom.value.trim(); if (t) pick(t, t); };
   function drawChips() { setChildren(chipsRow, ...EXPLORE.map(([l, q]) => chip(l, st.label === l, () => { custom.value = ''; pick(l, q); }))); }
   function drawLang() { setChildren(langRow, ...Object.entries(LANG).map(([k, t]) => chip(t, st.lang === k, () => { st.lang = k; S.settings.exploreLang = k; saveSettings(); drawLang(); if (st.q) load(true); }))); }
+  const addWish = async r => { S.wishes.unshift({ ...newWish(), title: r.title, authors: r.authors, isbn: r.isbn, coverUrl: r.coverUrl }); await saveWishes(); toast('→ Wunschzettel'); render(); };
+  // Cover mit Ersatz: erst die Quelle, dann Open Library per ISBN, zuletzt ein Platzhalter mit Titel
+  const coverImg = (r, cls) => {
+    const urls = [r.coverUrl, 'https://covers.openlibrary.org/b/isbn/' + r.isbn + '-M.jpg?default=false'].filter(Boolean);
+    const ph = () => h('div', { class: cls + ' ph' }, r.title);
+    if (!urls.length) return ph();
+    const img = h('img', { class: cls, alt: '', loading: 'lazy', src: urls[0] });
+    let k = 0;
+    img.onerror = () => { k++; if (k < urls.length) img.src = urls[k]; else img.replaceWith(ph()); };
+    img.onload = () => { if (img.naturalWidth < 20) img.onerror(); };
+    return img;
+  };
+  const detail = r => {
+    const q = encodeURIComponent(r.isbn || r.title), qa = encodeURIComponent(r.title + ' ' + (r.authors || ''));
+    const links = [['Quellseite (Google Books)', 'https://books.google.com/books?vid=ISBN' + r.isbn], ['Open Library', 'https://openlibrary.org/isbn/' + r.isbn],
+      ['Thalia', 'https://www.thalia.de/suche?sq=' + q], ['Amazon', 'https://www.amazon.de/s?i=stripbooks&k=' + q], ['Goodreads', 'https://www.goodreads.com/search?q=' + qa]];
+    const own = findOwnedDup(r), onList = findWishDup(r);
+    sheet({
+      title: r.title,
+      body: h('div', { class: 'col' },
+        h('div', { class: 'row' }, coverImg(r, 'xcover big'), h('div', { class: 'col', style: { flex: '1' } }, h('b', {}, r.authors || 'Autor unbekannt'),
+          h('div', { class: 'small muted' }, [r.year, r.pages ? r.pages + ' S.' : '', r.lang ? r.lang.toUpperCase() : '', 'ISBN ' + r.isbn].filter(Boolean).join(' · ')),
+          own ? h('div', { class: 'small muted' }, '✓ im Bestand: ' + whereIs(own)) : onList ? h('div', { class: 'small muted' }, '✓ steht auf dem Wunschzettel') : null)),
+        h('div', { class: 'muted small' }, 'Zum Ansehen im Browser:'),
+        h('div', { class: 'chips' }, links.map(([t, u]) => h('a', { class: 'chip', href: u, target: '_blank', rel: 'noopener noreferrer' }, t)))),
+      actions: [!own && !onList ? { label: '+ Wunsch', kind: 'primary', onclick: async c => { await addWish(r); drawResults(); c(true); } } : null, { label: 'Schließen', onclick: c => c(true) }].filter(Boolean),
+    });
+  };
   const card = r => {
     const own = findOwnedDup(r), onList = findWishDup(r);
     const btn = own ? h('div', { class: 'small muted' }, '✓ im Regal') : onList ? h('div', { class: 'small muted' }, '✓ Wunsch')
-      : h('button', { class: 'btn small', onclick: async e => {
-        S.wishes.unshift({ ...newWish(), title: r.title, authors: r.authors, isbn: r.isbn, coverUrl: r.coverUrl }); await saveWishes();
-        e.target.replaceWith(h('div', { class: 'small muted' }, '✓ Wunsch')); toast('→ Wunschzettel'); render();
-      } }, '+ Wunsch');
+      : h('button', { class: 'btn small', onclick: async e => { await addWish(r); e.target.replaceWith(h('div', { class: 'small muted' }, '✓ Wunsch')); } }, '+ Wunsch');
     return h('div', { class: 'xcard' },
-      r.coverUrl ? h('img', { class: 'xcover', src: r.coverUrl, alt: '', loading: 'lazy' }) : h('div', { class: 'xcover ph' }, '📖'),
-      h('div', { class: 'xt' }, r.title), h('div', { class: 'small muted' }, [r.authors, r.year].filter(Boolean).join(' · ')), btn);
+      h('button', { class: 'xtap', onclick: () => detail(r) }, coverImg(r, 'xcover'), h('div', { class: 'xt' }, r.title), h('div', { class: 'small muted' }, [r.authors, r.year].filter(Boolean).join(' · '))), btn);
   };
+  const shown = [];
+  const drawResults = () => grid.replaceChildren(...shown.map(card));
   async function load(reset) {
     if (st.busy || !st.q) return;
     st.busy = true;
-    if (reset) { st.start = 0; grid.replaceChildren(); moreBox.replaceChildren(); }
+    if (reset) { st.start = 0; shown.length = 0; grid.replaceChildren(); moreBox.replaceChildren(); }
     msg.textContent = 'Suche …';
     try {
       const { items, more, source } = await exploreBooks(st.q, st.lang, st.start);
       st.start += 20;
-      grid.append(...items.map(card));
-      msg.textContent = grid.children.length ? `${st.label || 'Treffer'} – neueste zuerst (${source})` : 'Nichts gefunden. Anderes Genre, andere Sprache („Alle“) oder ein eigenes Stichwort probieren.';
+      shown.push(...items); grid.append(...items.map(card));
+      msg.textContent = shown.length ? `${st.label || 'Treffer'} – neueste zuerst (${source})` : 'Nichts gefunden. Anderes Genre, andere Sprache („Alle“) oder ein eigenes Stichwort probieren.';
       moreBox.replaceChildren(more ? h('button', { class: 'btn', onclick: () => load(false) }, 'Mehr laden') : '');
     } catch (e) { msg.textContent = (/offline|nicht erlaubt/.test(e.message || '') ? 'Kein Internet oder Mobilfunk-Sperre in den Optionen.' : 'Die Buchdatenbanken antworten gerade nicht (' + (e.message || e) + '). Später noch einmal versuchen.'); }
     st.busy = false;

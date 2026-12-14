@@ -366,3 +366,7 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
 .xcard { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .xcover { width: 100%; aspect-ratio: 2/3; object-fit: cover; border-radius: 6px; background: #ddd; display: flex; align-items: center; justify-content: center; }
 .xt { font-weight: 600; font-size: .8rem; line-height: 1.15; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.xtap { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.xcover.ph { padding: 6px; font-size: .7rem; text-align: center; overflow: hidden; color: #555; }
+.xcover.big { width: 110px; flex: none; }
+a.chip { text-decoration: none; color: inherit; }

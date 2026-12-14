@@ -256,3 +256,7 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 
 ## v1.35.1
 - Erkunden: Antwortet Google Books mit „HTTP 429“ (Tageslimit ohne Schlüssel), nutzt die App automatisch Open Library als Ersatz. Die Fehlermeldung ist genauer (Mobilfunk-Sperre/kein Internet vs. Datenbank antwortet nicht), unter den Treffern steht die Quelle.
+
+## v1.36.0
+- Erkunden: Antippen eines Buchs öffnet eine Detailansicht mit größerem Cover und Links zur Quellseite (Google Books, Open Library), Thalia, Amazon und Goodreads.
+- Fehlende Cover: Die App probiert automatisch ein zweites Cover (Open Library per ISBN) und zeigt sonst den Titel als Platzhalter.
