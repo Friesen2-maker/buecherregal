@@ -370,3 +370,5 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
 .xcover.ph { padding: 6px; font-size: .7rem; text-align: center; overflow: hidden; color: #555; }
 .xcover.big { width: 110px; flex: none; }
 a.chip { text-decoration: none; color: inherit; }
+
+a.srclink { color: inherit; text-decoration: underline dotted; }

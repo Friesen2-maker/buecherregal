@@ -316,7 +316,7 @@ export async function searchAuthor(name, lang = 'all') {
         out.set(key, {
           isbn: id13.identifier, title: v.title, authors: (v.authors || []).join(', '), pages: v.pageCount || 0, lang: v.language || '',
           coverUrl: v.imageLinks && it.id ? 'https://books.google.com/books/content?id=' + it.id + '&printsec=frontcover&img=1&zoom=1' : '',
-          year: (v.publishedDate || '').slice(0, 4),
+          year: (v.publishedDate || '').slice(0, 4), link: (v.infoLink || '').replace(/^http:/, 'https:'),
         });
       }
     } catch (e) { err = e.message || String(e); }
@@ -335,7 +335,7 @@ export async function searchAuthor(name, lang = 'all') {
           const key = norm(d.title.split(/[:(]/)[0]) + '|' + lg;
           if (out.has(key)) continue;
           out.set(key, { isbn, title: d.title, authors: (d.author_name || []).slice(0, 2).join(', '), pages: d.number_of_pages_median || 0, lang: OL[lg] ? lg : '',
-            coverUrl: d.cover_i ? 'https://covers.openlibrary.org/b/id/' + d.cover_i + '-M.jpg' : '', year: d.first_publish_year ? String(d.first_publish_year) : '' });
+            coverUrl: d.cover_i ? 'https://covers.openlibrary.org/b/id/' + d.cover_i + '-M.jpg' : '', year: d.first_publish_year ? String(d.first_publish_year) : '', link: 'https://openlibrary.org/isbn/' + isbn });
         }
         source = 'Open Library';
       } catch (e) { err = err || e.message || String(e); }

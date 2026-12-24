@@ -941,7 +941,7 @@ function authorSheet(name) {
     S.wishes.unshift({ ...newWish(), title: r.title, authors: r.authors, isbn: r.isbn, coverUrl: r.coverUrl }); await saveWishes(); e.target.disabled = true; e.target.textContent = '✓'; toast('→ Wunschzettel');
   } }, '+ Wunsch');
   const rowFor = r => h('div', { class: 'row wrap' },
-    h('div', { style: { flex: '1' } }, h('b', {}, r.title),
+    h('div', { style: { flex: '1' } }, h('a', { class: 'srclink', href: r.link || ('https://books.google.com/books?vid=ISBN' + r.isbn), target: '_blank', rel: 'noopener noreferrer' }, h('b', {}, r.title), ' ↗'),
       h('div', { class: 'small muted' }, [r.lang ? r.lang.toUpperCase() : '', r.year, r.pages ? r.pages + ' S.' : '', 'ISBN ' + r.isbn, owned(r) ? '✓ im Bestand' : sameTitle(r) ? 'gleicher Titel im Bestand (andere Ausgabe)' : ''].filter(Boolean).join(' · '))),
     owned(r) ? null : wishBtn(r));
   const langRow = h('div', { class: 'chips' });
