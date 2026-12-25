@@ -277,3 +277,6 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 ## v1.39.0
 - **Startseite einstellbar:** Optionen → „🏠 Startseite“: „Immer das Regal“ oder „Zuletzt geöffnete Seite“ (bisheriges Verhalten, bleibt Standard).
 - Trefferlisten (Autorensuche, Deutsche Ausgabe): Jeder Treffer ist ein eigener umrandeter Block, damit klar ist, zu welchem Buch die Knöpfe gehören.
+
+## v1.40.0
+- **Serien** sind aus den Optionen in den Reiter „Bücher“ umgezogen: neuer Knopf „📚 Serien“ neben „👤 Autor:innen“ (zeigt, wie viele Serien Lücken haben). Inhalt unverändert: Serien mit fehlenden Bänden (online suchen, auf den Wunschzettel) und Bücher mit Reihe, aber ohne Bandnummer.

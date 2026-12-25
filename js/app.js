@@ -814,6 +814,7 @@ function viewBooks() {
       h('button', { class: 'btn small' + (S.selectMode ? ' primary' : ''), onclick: () => { S.selectMode = !S.selectMode; S.multi.clear(); refresh(); } }, S.selectMode ? '✔ Auswahl beenden' : '☑ Auswählen'),
       h('button', { class: 'btn small', onclick: randomBook }, '🎲 Zufallsbuch'),
       h('button', { class: 'btn small', onclick: openAuthors }, '👤 Autor:innen'),
+      h('button', { class: 'btn small', onclick: openSeries }, '📚 Serien' + (seriesGapCount() ? ` · ${seriesGapCount()} mit Lücken` : '')),
       h('button', { class: 'btn small', onclick: measureWizard }, '📏 Maße erfassen'),
       S.selectMode ? h('button', { class: 'btn small', onclick: () => { arr.forEach(b => S.multi.add(b.id)); refresh(); } }, 'Alle gezeigten') : null,
       S.selectMode && S.multi.size ? h('button', { class: 'btn small primary', onclick: () => moveMulti() }, `Verschieben (${S.multi.size}) …`) : null,
@@ -903,6 +904,17 @@ function drawReading(box, again) {
 const spellKey = s => String(s || '').toLowerCase().replace(/[.\-_'’,]+/g, ' ').replace(/\s+/g, ' ').trim()
   .replace(/\b([a-zäöü]) (?=[a-zäöü]\b)/g, '$1').replace(/\b([a-zäöü]) (?=[a-zäöü]\b)/g, '$1');
 const firstAuthor = b => (b.authors || '').split(/,|;| und | & /)[0].trim();
+
+// Serien-Ansicht (Reiter Bücher): fehlende Bände je Reihe, Einzelbände ohne Bandnummer
+function seriesGapCount() {
+  const m = new Map();
+  S.books.filter(b => b.series && b.series.trim() && b.seriesNo > 0).forEach(b => { const k = spellKey(b.series); const e = m.get(k) || new Set(); e.add(b.seriesNo); m.set(k, e); });
+  let n = 0; for (const set of m.values()) { const top = Math.max(...set); if (set.size < top) n++; }
+  return n;
+}
+function openSeries() {
+  const s = sheet({ title: '📚 Serien & fehlende Bände', body: seriesCard(() => s.close()) });
+}
 
 function openAuthors() {
   const map = new Map();
@@ -2626,8 +2638,8 @@ function openPlaceholders() {
 }
 
 // Serien: vorhandene Bände, fehlende (Lücken bis zum höchsten Band), Online-Suche + Shop-Links, Bücher ohne Bandnummer
-function seriesCard() {
-  const card = h('div', { class: 'card' }, h('h3', {}, '📚 Serien'));
+function seriesCard(close) {
+  const card = h('div', { class: 'col' });
   const map = new Map(), noNo = [];
   S.books.filter(b => b.series && b.series.trim()).forEach(b => {
     if (!(b.seriesNo > 0)) { noNo.push(b); return; }
@@ -2687,7 +2699,7 @@ function seriesCard() {
     const names = [...new Map(noNo.map(b => [spellKey(b.series), b.series.trim()])).values()].sort(cmpDe);
     card.append(h('div', { class: 'serie col' },
       h('div', { class: 'small lent-t' }, `${noNo.length} Bücher mit Reihe, aber ohne Bandnummer (Lücken können hier nicht erkannt werden):`),
-      noNo.sort((a, b) => cmpDe(a.series, b.series) || cmpDe(a.title, b.title)).map(b => h('button', { class: 'brow', onclick: () => openBook(b.id) },
+      noNo.sort((a, b) => cmpDe(a.series, b.series) || cmpDe(a.title, b.title)).map(b => h('button', { class: 'brow', onclick: () => { if (close) close(); openBook(b.id); } },
         h('div', { class: 'brow-t' }, h('div', { class: 'brow-title' }, b.title), h('div', { class: 'small muted' }, b.series)))),
       names.length ? h('div', { class: 'muted small' }, 'Antippen, Bandnummer eintragen.') : null));
   }
@@ -2907,7 +2919,7 @@ function viewMore() {
     imp2.value = '';
   });
   root.append(
-    profileCard(), startCard(), labelCard(), keyCard(), statsCard(), quotesCard(), formatsCard(), seriesCard(), genreCard(), dataCard(),
+    profileCard(), startCard(), labelCard(), keyCard(), statsCard(), quotesCard(), formatsCard(), genreCard(), dataCard(),
     h('div', { class: 'card' }, h('h3', {}, '📐 Maße automatisch'), h('div', { class: 'muted small' }, 'Holt bei Büchern mit ISBN den Verlag und die echten Maße bzw. den Einband (Taschenbuch, Hardcover …) aus dem Internet. Was nicht gefunden wird, behält das Standardmaß des Formats; eigene Anpassungen bleiben unverändert.'), h('button', { class: 'btn', onclick: autoDimsAll }, 'Fehlende Maße ergänzen')),
     h('div', { class: 'card' }, h('h3', {}, '🧹 Doppelte Bücher'), h('div', { class: 'muted small' }, 'Findet Bücher, die mehrfach angelegt sind (gleiche ISBN oder gleicher Titel und Autor:in), und führt sie zusammen.'), h('div', { class: 'row wrap' }, h('button', { class: 'btn', onclick: openDuplicates }, 'Doppelte suchen'), h('button', { class: 'btn', onclick: openPlaceholders }, 'Platzhalter prüfen'))),
     h('div', { class: 'card' },
