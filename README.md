@@ -300,3 +300,6 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 ## v1.42.0
 - **Titelbild nach Tageszeit:** von 18 bis 6 Uhr das Abendbild (dunkel, Rosen, Mond), sonst das Tagbild; je Hoch- und Querformat. Umschalten auch, wenn die App über 18 Uhr hinaus auf der Startseite offen bleibt. Neue Optionen-Karte „🌗 Titelbild“: Automatisch / Immer Tag / Immer Abend.
 - Neue Titelbilder (neue Figur mit Brille); alte Bilder entfernt.
+
+## v1.42.1
+- Startseite am Handy: Kacheln als Spalte am rechten Rand unter dem Logo (sitzende Person bleibt frei); Titelbild an der unteren Kante ausgerichtet (bei kürzeren Handys wird oben abgeschnitten). Am PC nur Bild unten ausgerichtet, Anordnung unverändert.

@@ -388,9 +388,9 @@ a.srclink { color: inherit; text-decoration: underline dotted; }
 body.on-home .topbar { display: none; }
 .backbtn { flex: none; display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 12px 0 6px; border-radius: 12px; background: rgba(255,63,164,.18); border: 1px solid rgba(255,120,200,.5); color: #ffd3ec; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .topbar h1 { justify-content: center; text-align: center; }
-.homev { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: calc(24px + env(safe-area-inset-top)) 12px calc(18px + env(safe-area-inset-bottom)); background: #2a1030 url(assets/titel-hoch-tag.jpg) center / cover no-repeat; }
+.homev { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: calc(24px + env(safe-area-inset-top)) 12px calc(18px + env(safe-area-inset-bottom)); background: #2a1030 url(assets/titel-hoch-tag.jpg) center bottom / cover no-repeat; }
 .homev.nacht { background-image: url(assets/titel-hoch-abend.jpg); }
-@media (min-aspect-ratio: 1/1) { .homev { background-image: url(assets/titel-quer-tag.jpg); background-position: center 40%; } .homev.nacht { background-image: url(assets/titel-quer-abend.jpg); } }
+@media (min-aspect-ratio: 1/1) { .homev { background-image: url(assets/titel-quer-tag.jpg); background-position: center bottom; } .homev.nacht { background-image: url(assets/titel-quer-abend.jpg); } }
 .home-logo { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 22px 12px; border-radius: 20px; background: rgba(18,14,36,.72); }
 .home-logo svg { width: 44px; height: 52px; }
 .home-name { font-size: 24px; font-weight: 700; background: linear-gradient(90deg, #ff3fa4, #b366ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
@@ -403,3 +403,12 @@ body.on-home .topbar { display: none; }
 @media (min-width: 700px) { .kacheln { max-width: 640px; gap: 14px; } .kachel { width: 120px; height: 96px; font-size: 15px; } .home-name { font-size: 30px; } }
 /* Querformat (PC): Logo und Kacheln links, damit das Mädchen im Bild frei bleibt */
 @media (min-aspect-ratio: 1/1) { .homev { align-items: flex-start; padding-left: 4vw; padding-right: 4vw; } .kacheln { justify-content: flex-start; margin: 0; } .home-ver { text-align: left; } }
+
+/* v1.42.1 Handy (Hochformat): Kacheln als Spalte rechts unter dem Logo, damit die sitzende Person frei bleibt; Bild unten ausgerichtet */
+@media (max-aspect-ratio: 99/100) {
+  .homev { justify-content: flex-start; padding-left: 12px; padding-right: 12px; }
+  .homev > div:last-child { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; align-self: flex-end; margin-top: 12px; }
+  .kacheln { flex: 1 1 0; min-height: 0; flex-direction: column; flex-wrap: nowrap; justify-content: flex-start; align-items: flex-end; gap: 8px; margin: 0; max-width: none; }
+  .kachel { flex: 0 1 76px; min-height: 52px; }
+  .home-ver { text-align: right; margin-top: 6px; }
+}
