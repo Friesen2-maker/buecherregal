@@ -270,3 +270,10 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 ## v1.38.1
 - Autorensuche: Der Titel ist wieder normaler Text. Unter jedem Treffer stehen Knöpfe wie im Wunschzettel: Google Books bzw. Open Library, Thalia, Amazon, Goodreads und „+ Wunsch“.
 - Fehlerbehebung „Suche läuft …“ bleibt hängen: Jede Internetanfrage hat jetzt ein Zeitlimit von 10 Sekunden, die Mobilfunk-Rückfrage fällt nach 60 Sekunden von selbst zu, und die Suchknöpfe werden bei Fehlern wieder frei. Gilt für alle Online-Suchen.
+
+## v1.38.2
+- Autorensuche: Die Meldung unterscheidet jetzt „Google gesperrt (HTTP 429) und Open Library kennt die Autorin nicht“ von „Datenbanken antworten nicht“. Open Library wird zusätzlich mit freier Namenssuche versucht (Schreibweise „D.C.“ / „D. C.“). Hinweis: Der Google-Schlüssel gilt nur auf dem Gerät, auf dem er eingetragen wurde.
+
+## v1.39.0
+- **Startseite einstellbar:** Optionen → „🏠 Startseite“: „Immer das Regal“ oder „Zuletzt geöffnete Seite“ (bisheriges Verhalten, bleibt Standard).
+- Trefferlisten (Autorensuche, Deutsche Ausgabe): Jeder Treffer ist ein eigener umrandeter Block, damit klar ist, zu welchem Buch die Knöpfe gehören.

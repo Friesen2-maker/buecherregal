@@ -372,3 +372,7 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
 a.chip { text-decoration: none; color: inherit; }
 
 a.srclink { color: inherit; text-decoration: underline dotted; }
+
+/* Trefferliste: jede Zeile als eigener Block mit Trennlinie */
+.xrow { padding: 10px 10px; margin: 6px 0; border: 1px solid var(--line); border-radius: 10px; background: #ffffff08; gap: 6px; }
+.xrow > b { font-size: 1.02em; }

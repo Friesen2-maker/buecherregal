@@ -973,7 +973,7 @@ function authorSheet(name) {
       let all;
       try { all = await searchAuthor(name, opt.lang); } catch (e) { all = Object.assign([], { err: e.message || String(e) }); }
       const list = opt.showOwned ? all : all.filter(r => !owned(r));
-      if (!list.length) { res.replaceChildren(h('div', { class: 'hint' }, all.length ? 'Alle gefundenen Bücher sind schon im Bestand (Haken oben setzen, um sie trotzdem zu sehen).' : (all.err ? `Die Buchdatenbanken antworten gerade nicht (${all.err}). Später noch einmal versuchen oder die Shop-Links unten nutzen.` : 'Nichts gefunden. Andere Sprache („Alle“) probieren oder die Shop-Links unten nutzen.'))); ev.target.disabled = false; return; }
+      if (!list.length) { res.replaceChildren(h('div', { class: 'hint' }, all.length ? 'Alle gefundenen Bücher sind schon im Bestand (Haken oben setzen, um sie trotzdem zu sehen).' : (all.err && all.olOk ? `Open Library kennt keine Bücher von ${name}, und Google Books sperrt gerade (${all.err}). Google-Schlüssel in den Optionen eintragen (gilt nur für dieses Gerät) oder die Shop-Links unten nutzen.` : all.err ? `Die Buchdatenbanken antworten gerade nicht (${all.err}). Später noch einmal versuchen oder die Shop-Links unten nutzen.` : 'Nichts gefunden. Andere Sprache („Alle“) probieren oder die Shop-Links unten nutzen.'))); ev.target.disabled = false; return; }
       res.replaceChildren(h('div', { class: 'muted small' }, `${list.length} Treffer (${LANG[opt.lang]}) laut ${all.source} – nicht vollständig, evtl. andere Ausgaben:`), ...list.map(rowFor));
       ev.target.disabled = false;
     } }, `🔎 Bücher von ${name} suchen`),
@@ -2807,6 +2807,17 @@ function keyCard() {
       h('li', {}, 'Verlangt Google eine Zahlungsmethode, abbrechen – die Books API braucht für normale Nutzung keine.'))));
 }
 
+function startCard() {
+  const card = h('div', { class: 'card' });
+  const build = () => setChildren(card, h('h3', {}, '🏠 Startseite'),
+    h('div', { class: 'muted small' }, 'Welche Seite beim Öffnen der App erscheint.'),
+    h('div', { class: 'chips' },
+      chip('Immer das Regal', S.settings.startView === 'regal', async () => { S.settings.startView = 'regal'; await saveSettings(); build(); }),
+      chip('Zuletzt geöffnete Seite', S.settings.startView !== 'regal', async () => { S.settings.startView = 'last'; await saveSettings(); build(); })));
+  build();
+  return card;
+}
+
 function labelCard() {
   const card = h('div', { class: 'card' });
   const set = async (k, v) => { S.settings[k] = v; await saveSettings(); build(); };
@@ -2896,7 +2907,7 @@ function viewMore() {
     imp2.value = '';
   });
   root.append(
-    profileCard(), labelCard(), keyCard(), statsCard(), quotesCard(), formatsCard(), seriesCard(), genreCard(), dataCard(),
+    profileCard(), startCard(), labelCard(), keyCard(), statsCard(), quotesCard(), formatsCard(), seriesCard(), genreCard(), dataCard(),
     h('div', { class: 'card' }, h('h3', {}, '📐 Maße automatisch'), h('div', { class: 'muted small' }, 'Holt bei Büchern mit ISBN den Verlag und die echten Maße bzw. den Einband (Taschenbuch, Hardcover …) aus dem Internet. Was nicht gefunden wird, behält das Standardmaß des Formats; eigene Anpassungen bleiben unverändert.'), h('button', { class: 'btn', onclick: autoDimsAll }, 'Fehlende Maße ergänzen')),
     h('div', { class: 'card' }, h('h3', {}, '🧹 Doppelte Bücher'), h('div', { class: 'muted small' }, 'Findet Bücher, die mehrfach angelegt sind (gleiche ISBN oder gleicher Titel und Autor:in), und führt sie zusammen.'), h('div', { class: 'row wrap' }, h('button', { class: 'btn', onclick: openDuplicates }, 'Doppelte suchen'), h('button', { class: 'btn', onclick: openPlaceholders }, 'Platzhalter prüfen'))),
     h('div', { class: 'card' },
@@ -2988,6 +2999,7 @@ async function init() {
   S.shelves = shelves.sort((a, b) => (a.pos || 0) - (b.pos || 0));
   photos.forEach(p => S.photos.set(p.key, p.blob));
   S.settings = { ...S.settings, ...(meta?.value || {}) };
+  if (S.settings.startView === 'regal') S.settings.view = 'regal';
   if (!S.shelves.length) {
     for (const p of PRESETS.slice(0, 2)) { const s = newShelfFrom(p); S.shelves.push(s); await saveShelf(s); }
   }

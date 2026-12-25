@@ -304,7 +304,7 @@ export async function searchAuthor(name, lang = 'all') {
   const surname = n.split(' ').pop();
   const out = new Map();
   const langs = lang === 'all' ? ['de', 'en', ''] : [lang];
-  let source = 'Google Books', err = '';
+  let source = 'Google Books', err = '', olOk = false;
   for (const lg of langs) {
     try {
       const r = await net('https://www.googleapis.com/books/v1/volumes?q=' + encodeURIComponent('inauthor:"' + name + '"') + '&maxResults=40&printType=books&orderBy=relevance' + (lg ? '&langRestrict=' + lg : ''));
@@ -330,9 +330,12 @@ export async function searchAuthor(name, lang = 'all') {
     const OL = { de: 'ger', en: 'eng' };
     for (const lg of langs) {
       try {
-        const r = await net('https://openlibrary.org/search.json?author=' + encodeURIComponent(name) + '&sort=new&limit=60' + (OL[lg] ? '&language=' + OL[lg] : '') + '&fields=title,author_name,isbn,first_publish_year,cover_i,number_of_pages_median');
+        const olUrl = k => 'https://openlibrary.org/search.json?' + k + '=' + encodeURIComponent(name) + '&sort=new&limit=60' + (OL[lg] ? '&language=' + OL[lg] : '') + '&fields=title,author_name,isbn,first_publish_year,cover_i,number_of_pages_median';
+        let r = await net(olUrl('author'));
         if (!r.ok) { err = err || 'HTTP ' + r.status; continue; }
-        const j = await r.json();
+        olOk = true;
+        let j = await r.json();
+        if (!(j.docs || []).length) { r = await net(olUrl('q')); if (r.ok) j = await r.json(); } // Schreibweise „D.C.“ vs. „D. C.“
         for (const d of j.docs || []) {
           const isbn = (d.isbn || []).find(x => /^97[89]\d{10}$/.test(x));
           if (!isbn || !d.title || !(d.author_name || []).some(a => norm(a).includes(surname))) continue;
@@ -346,7 +349,7 @@ export async function searchAuthor(name, lang = 'all') {
     }
   }
   const list = [...out.values()].sort((a, b) => (b.year || '').localeCompare(a.year || '')).slice(0, 60);
-  list.source = out.size ? source : ''; list.err = out.size ? '' : err;
+  list.source = out.size ? source : ''; list.err = out.size ? '' : err; list.olOk = olOk;
   return list;
 }
 
