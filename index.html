@@ -13,18 +13,9 @@
 </head>
 <body>
   <div id="app">
-    <header class="topbar"><h1 id="title">CLYDS Bücherregal</h1><span id="ver" class="ver"></span></header>
+    <header class="topbar"><button id="back" class="backbtn" aria-label="Zur Startseite"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>Startseite</button><h1 id="title">CLYDS Bücherregal</h1><span id="ver" class="ver"></span></header>
     <main id="main"></main>
     <div id="selbar"></div>
-    <nav class="tabs" aria-label="Hauptmenü">
-      <button data-view="regal"><span>📚</span>Regal</button>
-      <button data-view="books"><span>🔎</span>Bücher</button>
-      <button data-view="books" data-filter="audio"><span>🎧</span>Hörbuch</button>
-      <button data-view="books" data-filter="ebook"><span>📱</span>E-Book</button>
-      <button data-view="regale"><span>🗄️</span>Regale</button>
-      <button data-view="wish"><span>🛒</span>Wunsch</button>
-      <button data-view="more"><span>⚙️</span>Optionen</button>
-    </nav>
   </div>
   <noscript>Diese App braucht JavaScript.</noscript>
   <script type="module" src="js/app.js"></script>

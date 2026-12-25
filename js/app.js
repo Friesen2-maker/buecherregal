@@ -303,6 +303,38 @@ function fitNames(wall) {
 }
 window.addEventListener('resize', () => { const w = document.querySelector('.wall'); if (w) fitNames(w); });
 
+// Startseite mit Titelbild und Kacheln; Navigation mit Zurück-Knopf (auch Android-Zurück-Taste)
+const HOME_ICONS = {
+  regal: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M7 5.5v2.5M11 5.5v2.5M7 11.5v2.5M11 17v2"/>',
+  books: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>',
+  audio: '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>',
+  ebook: '<rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M10 18.5h4"/>',
+  regale: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>',
+  wish: '<path d="M12 20.5s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.8a4.3 4.3 0 0 1 7.5 2.7c0 5.4-7.5 10-7.5 10z"/>',
+  more: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M5.5 18.5l1.8-1.8M16.7 7.3l1.8-1.8"/>',
+};
+function goView(view, filter, fromPop) {
+  if (view === 'books') { if (filter) { S.statusFilter = filter; S.genreFilter = ''; S.listSort = 'title'; } else if (['audio', 'ebook'].includes(S.statusFilter)) S.statusFilter = ''; }
+  const wasHome = S.settings.view === 'home';
+  S.settings.view = view; S.sortMode = false; S.fitMode = false; S.selected = null;
+  if (!fromPop && wasHome && view !== 'home') { try { history.pushState({ br: 1 }, ''); } catch { /* egal */ } }
+  saveSettings(); render();
+  $('#main').scrollTop = 0;
+}
+function goHome() { if (history.state?.br) history.back(); else goView('home'); }
+window.addEventListener('popstate', () => { if (S.settings.view !== 'home') goView('home', null, true); });
+function viewHome() {
+  const tile = (label, icon, view, filter) => h('button', { class: 'kachel', 'data-go': view + (filter ? ':' + filter : ''), onclick: () => goView(view, filter) },
+    h('span', { class: 'kicon', innerHTML: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#ff7ac8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${HOME_ICONS[icon]}</svg>` }), label);
+  return h('div', { id: 'homev', class: 'homev' },
+    h('div', { class: 'home-logo' }, h('div', { innerHTML: LOGO_SVG }), h('div', { class: 'home-name' }, 'CLYDS Bücherregal'), h('div', { class: 'home-sub' }, 'Bibliothek von ' + activeProfile().name)),
+    h('div', {},
+      h('div', { class: 'kacheln' },
+        tile('Regal', 'regal', 'regal'), tile('Bücher', 'books', 'books'), tile('Hörbuch', 'audio', 'books', 'audio'), tile('E-Book', 'ebook', 'books', 'ebook'),
+        tile('Regale', 'regale', 'regale'), tile('Wunsch', 'wish', 'wish'), tile('Optionen', 'more', 'more')),
+      h('div', { class: 'home-ver' }, 'v' + VERSION)));
+}
+
 function render() {
   const main = $('#main');
   const prevScroll = main.scrollTop;
@@ -311,10 +343,13 @@ function render() {
   main.replaceChildren();
   const v = S.settings.view;
   $('#ver').textContent = 'v' + VERSION;
-  if (v === 'regal') { $('#title').className = 'brand-stack'; $('#title').innerHTML = LOGO_SVG + '<span class="brand-t">CLYDS Bücherregal</span>'; const sub = document.createElement('small'); sub.className = 'brand-sub'; sub.textContent = 'Bibliothek von ' + activeProfile().name; $('#title').append(sub); }
-  else { $('#title').className = ''; $('#title').textContent = { books: 'Bücher', regale: 'Regale', wish: 'Wunschzettel', more: 'Optionen' }[v]; };
-  main.append(v === 'regal' ? viewRegal() : v === 'books' ? viewBooks() : v === 'regale' ? viewShelves() : v === 'wish' ? viewWish() : viewMore());
-  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v && (b.dataset.view !== 'books' || (b.dataset.filter || '') === (['audio', 'ebook'].includes(S.statusFilter) ? S.statusFilter : ''))));
+  document.body.classList.toggle('on-home', v === 'home');
+  document.querySelector('#homev')?.remove();
+  $('#title').className = '';
+  $('#title').textContent = { regal: 'Regal', books: 'Bücher', regale: 'Regale', wish: 'Wunschzettel', more: 'Optionen' }[v] || '';
+  if (v === 'regal') { const sub = document.createElement('small'); sub.className = 'brand-sub'; sub.textContent = 'Bibliothek von ' + activeProfile().name; $('#title').append(sub); }
+  if (v === 'home') $('#app').append(viewHome());
+  else main.append(v === 'regal' ? viewRegal() : v === 'books' ? viewBooks() : v === 'regale' ? viewShelves() : v === 'wish' ? viewWish() : viewMore());
   main.scrollTop = prevScroll;
   const wall = main.querySelector('.wall');
   if (wall) { wall.scrollLeft = wl; wall.scrollTop = wt; }
@@ -2830,16 +2865,6 @@ function keyCard() {
       h('li', {}, 'Verlangt Google eine Zahlungsmethode, abbrechen – die Books API braucht für normale Nutzung keine.'))));
 }
 
-function startCard() {
-  const card = h('div', { class: 'card' });
-  const build = () => setChildren(card, h('h3', {}, '🏠 Startseite'),
-    h('div', { class: 'muted small' }, 'Welche Seite beim Öffnen der App erscheint.'),
-    h('div', { class: 'chips' },
-      chip('Immer das Regal', S.settings.startView === 'regal', async () => { S.settings.startView = 'regal'; await saveSettings(); build(); }),
-      chip('Zuletzt geöffnete Seite', S.settings.startView !== 'regal', async () => { S.settings.startView = 'last'; await saveSettings(); build(); })));
-  build();
-  return card;
-}
 
 function labelCard() {
   const card = h('div', { class: 'card' });
@@ -2930,7 +2955,7 @@ function viewMore() {
     imp2.value = '';
   });
   root.append(
-    profileCard(), startCard(), labelCard(), keyCard(), statsCard(), quotesCard(), formatsCard(), genreCard(), dataCard(),
+    profileCard(), labelCard(), keyCard(), statsCard(), quotesCard(), formatsCard(), genreCard(), dataCard(),
     h('div', { class: 'card' }, h('h3', {}, '📐 Maße automatisch'), h('div', { class: 'muted small' }, 'Holt bei Büchern mit ISBN den Verlag und die echten Maße bzw. den Einband (Taschenbuch, Hardcover …) aus dem Internet. Was nicht gefunden wird, behält das Standardmaß des Formats; eigene Anpassungen bleiben unverändert.'), h('button', { class: 'btn', onclick: autoDimsAll }, 'Fehlende Maße ergänzen')),
     h('div', { class: 'card' }, h('h3', {}, '🧹 Doppelte Bücher'), h('div', { class: 'muted small' }, 'Findet Bücher, die mehrfach angelegt sind (gleiche ISBN oder gleicher Titel und Autor:in), und führt sie zusammen.'), h('div', { class: 'row wrap' }, h('button', { class: 'btn', onclick: openDuplicates }, 'Doppelte suchen'), h('button', { class: 'btn', onclick: openPlaceholders }, 'Platzhalter prüfen'))),
     h('div', { class: 'card' },
@@ -3022,7 +3047,7 @@ async function init() {
   S.shelves = shelves.sort((a, b) => (a.pos || 0) - (b.pos || 0));
   photos.forEach(p => S.photos.set(p.key, p.blob));
   S.settings = { ...S.settings, ...(meta?.value || {}) };
-  if (S.settings.startView === 'regal') S.settings.view = 'regal';
+  S.settings.view = 'home';
   if (!S.shelves.length) {
     for (const p of PRESETS.slice(0, 2)) { const s = newShelfFrom(p); S.shelves.push(s); await saveShelf(s); }
   }
@@ -3032,14 +3057,11 @@ async function init() {
     S.settings.ppc = clamp(round1((Math.min(window.innerWidth, 900) - 56) / (widest + 4)), 4, 14);
   }
   await saveSettings();
-  document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
-    if (b.dataset.view === 'books') { const f = b.dataset.filter || ''; if (f) { S.statusFilter = f; S.genreFilter = ''; S.listSort = 'title'; } else if (['audio', 'ebook'].includes(S.statusFilter)) S.statusFilter = ''; }
-    S.settings.view = b.dataset.view; S.sortMode = false; S.fitMode = false; S.selected = null; saveSettings(); render();
-  }));
+  $('#back').addEventListener('click', goHome);
   render();
   navigator.storage?.persist?.().catch(() => {});
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
-window.BR = { authorSheet, openGenres, normalizeGenres, canonGenre, openPlaceholders, isPlaceholder, seriesCard, importBookList, S, render, newBook, saveBook, placeBook, setPhoto, buildBackupBlob, importBackupText, applyPlacements, autoSort, openBook, openAutoSort, openAddMenu, PRESETS, newShelfFrom, saveShelf };
+window.BR = { goView, authorSheet, openGenres, normalizeGenres, canonGenre, openPlaceholders, isPlaceholder, seriesCard, importBookList, S, render, newBook, saveBook, placeBook, setPhoto, buildBackupBlob, importBackupText, applyPlacements, autoSort, openBook, openAutoSort, openAddMenu, PRESETS, newShelfFrom, saveShelf };
 init();

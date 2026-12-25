@@ -292,3 +292,7 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 
 ## v1.40.4
 - Sicherheit (nach automatischer Code-Prüfung): Backup-Wiederherstellung prüft und lädt zuerst alles und löscht erst danach, damit eine kaputte Sicherung keine Daten zerstört. Fremde Links und Cover-Adressen werden nur noch als http(s) akzeptiert (kein `javascript:`). Fotos in Sicherungen müssen echte Bilddaten sein. Backup-Download gibt den Zwischenspeicher wieder frei.
+
+## v1.41.0
+- **Startseite** mit Titelbild (Hochformat am Handy, Querformat am PC) und Kacheln: Regal, Bücher, Hörbuch, E-Book, Regale, Wunsch, Optionen. Die untere Reiterleiste entfällt (zu eng am Handy).
+- Auf jeder anderen Seite oben links „‹ Startseite“; die Android-Zurück-Taste führt ebenfalls zur Startseite. Die App startet immer auf der Startseite; die Option „Startseite“ aus v1.39.0 entfällt. Das Logo steht nur noch auf der Startseite.
