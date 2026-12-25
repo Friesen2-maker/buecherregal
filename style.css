@@ -378,7 +378,8 @@ a.srclink { color: inherit; text-decoration: underline dotted; }
 .xrow > b { font-size: 1.02em; }
 
 /* v1.40.1: Logo wie im Start-Bild – C oben, Name darunter */
-.topbar h1.brand-stack { flex-direction: column; justify-content: center; gap: 2px; }
+.topbar h1.brand-stack { flex-direction: column; align-items: center; justify-content: center; gap: 2px; flex: 0 1 auto; }
+.topbar:has(h1.brand-stack) .ver { margin-left: auto; }
 .brand-stack .brand-c { width: 30px; height: 34px; margin: 0; }
 .brand-stack .brand-t { top: 0; }
 .brand-stack .brand-sub { margin-left: 0; text-align: center; -webkit-line-clamp: 1; line-clamp: 1; top: 0; max-width: 100%; }

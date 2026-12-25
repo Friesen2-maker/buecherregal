@@ -283,3 +283,9 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 
 ## v1.40.1
 - Logo in der Kopfzeile (Reiter „Regal“) wie im Startbild: C oben, darunter der volle Name „CLYDS Bücherregal“ (vorher stand das C seitlich und es las sich wie „LYDS“).
+
+## v1.40.2
+- Startanimation: Endbild mit C oben und darunter zentriert „CLYDS Bücherregal“ (vorher C links neben „LYDS Bücherregal“). Kopfzeile im Reiter „Regal“ linksbündig.
+
+## v1.40.3
+- Kopfzeile (Reiter „Regal“): Logo-Block (C oben mittig, Name darunter) sitzt am linken Rand; die Versionsnummer bleibt rechts.
