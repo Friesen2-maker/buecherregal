@@ -296,3 +296,7 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 ## v1.41.0
 - **Startseite** mit Titelbild (Hochformat am Handy, Querformat am PC) und Kacheln: Regal, Bücher, Hörbuch, E-Book, Regale, Wunsch, Optionen. Die untere Reiterleiste entfällt (zu eng am Handy).
 - Auf jeder anderen Seite oben links „‹ Startseite“; die Android-Zurück-Taste führt ebenfalls zur Startseite. Die App startet immer auf der Startseite; die Option „Startseite“ aus v1.39.0 entfällt. Das Logo steht nur noch auf der Startseite.
+
+## v1.42.0
+- **Titelbild nach Tageszeit:** von 18 bis 6 Uhr das Abendbild (dunkel, Rosen, Mond), sonst das Tagbild; je Hoch- und Querformat. Umschalten auch, wenn die App über 18 Uhr hinaus auf der Startseite offen bleibt. Neue Optionen-Karte „🌗 Titelbild“: Automatisch / Immer Tag / Immer Abend.
+- Neue Titelbilder (neue Figur mit Brille); alte Bilder entfernt.

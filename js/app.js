@@ -323,10 +323,33 @@ function goView(view, filter, fromPop) {
 }
 function goHome() { if (history.state?.br) history.back(); else goView('home'); }
 window.addEventListener('popstate', () => { if (S.settings.view !== 'home') goView('home', null, true); });
+// Titelbild nach Tageszeit: Abendbild von 18 bis 6 Uhr (Einstellung homeTheme: auto | day | night)
+function homeIsNight(theme = S.settings.homeTheme || 'auto', hour = new Date().getHours()) {
+  if (theme === 'night') return true;
+  if (theme === 'day') return false;
+  return hour >= 18 || hour < 6;
+}
+setInterval(() => { const el = document.querySelector('#homev'); if (el) el.classList.toggle('nacht', homeIsNight()); }, 60000);
+function homeThemeCard() {
+  const card = h('div', { class: 'card' });
+  const set = async v => { S.settings.homeTheme = v; await saveSettings(); build(); };
+  function build() {
+    const t = S.settings.homeTheme || 'auto';
+    setChildren(card,
+      h('h3', {}, '🌗 Titelbild'),
+      h('div', { class: 'muted small' }, 'Welches Bild die Startseite zeigt. Automatisch: von 18 bis 6 Uhr das Abendbild, sonst das Tagbild.'),
+      h('div', { class: 'row' },
+        chip('Automatisch', t === 'auto', () => set('auto')),
+        chip('Immer Tag', t === 'day', () => set('day')),
+        chip('Immer Abend', t === 'night', () => set('night'))));
+  }
+  build();
+  return card;
+}
 function viewHome() {
   const tile = (label, icon, view, filter) => h('button', { class: 'kachel', 'data-go': view + (filter ? ':' + filter : ''), onclick: () => goView(view, filter) },
     h('span', { class: 'kicon', innerHTML: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#ff7ac8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${HOME_ICONS[icon]}</svg>` }), label);
-  return h('div', { id: 'homev', class: 'homev' },
+  return h('div', { id: 'homev', class: 'homev' + (homeIsNight() ? ' nacht' : '') },
     h('div', { class: 'home-logo' }, h('div', { innerHTML: LOGO_SVG }), h('div', { class: 'home-name' }, 'CLYDS Bücherregal'), h('div', { class: 'home-sub' }, 'Bibliothek von ' + activeProfile().name)),
     h('div', {},
       h('div', { class: 'kacheln' },
@@ -2955,7 +2978,7 @@ function viewMore() {
     imp2.value = '';
   });
   root.append(
-    profileCard(), labelCard(), keyCard(), statsCard(), quotesCard(), formatsCard(), genreCard(), dataCard(),
+    profileCard(), homeThemeCard(), labelCard(), keyCard(), statsCard(), quotesCard(), formatsCard(), genreCard(), dataCard(),
     h('div', { class: 'card' }, h('h3', {}, '📐 Maße automatisch'), h('div', { class: 'muted small' }, 'Holt bei Büchern mit ISBN den Verlag und die echten Maße bzw. den Einband (Taschenbuch, Hardcover …) aus dem Internet. Was nicht gefunden wird, behält das Standardmaß des Formats; eigene Anpassungen bleiben unverändert.'), h('button', { class: 'btn', onclick: autoDimsAll }, 'Fehlende Maße ergänzen')),
     h('div', { class: 'card' }, h('h3', {}, '🧹 Doppelte Bücher'), h('div', { class: 'muted small' }, 'Findet Bücher, die mehrfach angelegt sind (gleiche ISBN oder gleicher Titel und Autor:in), und führt sie zusammen.'), h('div', { class: 'row wrap' }, h('button', { class: 'btn', onclick: openDuplicates }, 'Doppelte suchen'), h('button', { class: 'btn', onclick: openPlaceholders }, 'Platzhalter prüfen'))),
     h('div', { class: 'card' },
@@ -3063,5 +3086,5 @@ async function init() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
-window.BR = { goView, authorSheet, openGenres, normalizeGenres, canonGenre, openPlaceholders, isPlaceholder, seriesCard, importBookList, S, render, newBook, saveBook, placeBook, setPhoto, buildBackupBlob, importBackupText, applyPlacements, autoSort, openBook, openAutoSort, openAddMenu, PRESETS, newShelfFrom, saveShelf };
+window.BR = { goView, homeIsNight, authorSheet, openGenres, normalizeGenres, canonGenre, openPlaceholders, isPlaceholder, seriesCard, importBookList, S, render, newBook, saveBook, placeBook, setPhoto, buildBackupBlob, importBackupText, applyPlacements, autoSort, openBook, openAutoSort, openAddMenu, PRESETS, newShelfFrom, saveShelf };
 init();
