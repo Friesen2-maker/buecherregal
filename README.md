@@ -307,3 +307,6 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 ## v1.42.2
 - Fehler behoben: Beim Schließen eines Fensters (Buch, Regal usw.) sprang die App zum Titelbild zurück. Jetzt wird nur das Fenster geschlossen; die Seite bleibt, bis man „‹ Startseite" tippt oder die Zurück-Taste nutzt.
 - Neue Titelbilder (Tag/Abend, Hoch-/Querformat) ersetzt.
+
+## v1.43.0
+- PC: Auf den Unterseiten (Regal, Bücher, Regale, Wunsch, Optionen usw.) stehen bei Fenstern ab 1600 px Breite links das Handy-Titelbild und rechts dasselbe gespiegelt neben dem Inhalt. Tag/Abend folgt der Einstellung „Titelbild". Auf der Startseite und bei schmaleren Fenstern keine Änderung.

@@ -412,3 +412,15 @@ body.on-home .topbar { display: none; }
   .kachel { flex: 0 1 76px; min-height: 52px; }
   .home-ver { text-align: right; margin-top: 6px; }
 }
+
+/* v1.43.0 PC: Bild-Seitenwände neben den Unterseiten (ab 1600 px Breite, nicht auf der Startseite) */
+@media (min-width: 1600px) {
+  body:not(.on-home) #app { max-width: 1200px; margin: 0 auto; position: relative; z-index: 1; box-shadow: 0 0 40px #000c; transform: translateZ(0); }
+  body:not(.on-home)::before, body:not(.on-home)::after {
+    content: ''; position: fixed; top: 0; bottom: 0; width: calc((100vw - 1200px) / 2); z-index: 0; pointer-events: none;
+    background: url(assets/titel-hoch-tag.jpg) left bottom / cover no-repeat;
+  }
+  body:not(.on-home)::before { left: 0; }
+  body:not(.on-home)::after { right: 0; transform: scaleX(-1); }
+  body.nacht:not(.on-home)::before, body.nacht:not(.on-home)::after { background-image: url(assets/titel-hoch-abend.jpg); }
+}

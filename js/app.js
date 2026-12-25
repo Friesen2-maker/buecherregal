@@ -329,7 +329,7 @@ function homeIsNight(theme = S.settings.homeTheme || 'auto', hour = new Date().g
   if (theme === 'day') return false;
   return hour >= 18 || hour < 6;
 }
-setInterval(() => { const el = document.querySelector('#homev'); if (el) el.classList.toggle('nacht', homeIsNight()); }, 60000);
+setInterval(() => { const el = document.querySelector('#homev'); if (el) el.classList.toggle('nacht', homeIsNight()); document.body.classList.toggle('nacht', homeIsNight()); }, 60000);
 function homeThemeCard() {
   const card = h('div', { class: 'card' });
   const set = async v => { S.settings.homeTheme = v; await saveSettings(); build(); };
@@ -367,6 +367,7 @@ function render() {
   const v = S.settings.view;
   $('#ver').textContent = 'v' + VERSION;
   document.body.classList.toggle('on-home', v === 'home');
+  document.body.classList.toggle('nacht', homeIsNight());
   document.querySelector('#homev')?.remove();
   $('#title').className = '';
   $('#title').textContent = { regal: 'Regal', books: 'Bücher', regale: 'Regale', wish: 'Wunschzettel', more: 'Optionen' }[v] || '';
