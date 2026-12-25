@@ -280,3 +280,6 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 
 ## v1.40.0
 - **Serien** sind aus den Optionen in den Reiter „Bücher“ umgezogen: neuer Knopf „📚 Serien“ neben „👤 Autor:innen“ (zeigt, wie viele Serien Lücken haben). Inhalt unverändert: Serien mit fehlenden Bänden (online suchen, auf den Wunschzettel) und Bücher mit Reihe, aber ohne Bandnummer.
+
+## v1.40.1
+- Logo in der Kopfzeile (Reiter „Regal“) wie im Startbild: C oben, darunter der volle Name „CLYDS Bücherregal“ (vorher stand das C seitlich und es las sich wie „LYDS“).

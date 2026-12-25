@@ -311,8 +311,8 @@ function render() {
   main.replaceChildren();
   const v = S.settings.view;
   $('#ver').textContent = 'v' + VERSION;
-  if (v === 'regal') { $('#title').innerHTML = LOGO_SVG + '<span class="brand-t">LYDS Bücherregal</span>'; const sub = document.createElement('small'); sub.className = 'brand-sub'; sub.textContent = 'Bibliothek von ' + activeProfile().name; $('#title').append(sub); }
-  else $('#title').textContent = { books: 'Bücher', regale: 'Regale', wish: 'Wunschzettel', more: 'Optionen' }[v];
+  if (v === 'regal') { $('#title').className = 'brand-stack'; $('#title').innerHTML = LOGO_SVG + '<span class="brand-t">CLYDS Bücherregal</span>'; const sub = document.createElement('small'); sub.className = 'brand-sub'; sub.textContent = 'Bibliothek von ' + activeProfile().name; $('#title').append(sub); }
+  else { $('#title').className = ''; $('#title').textContent = { books: 'Bücher', regale: 'Regale', wish: 'Wunschzettel', more: 'Optionen' }[v]; };
   main.append(v === 'regal' ? viewRegal() : v === 'books' ? viewBooks() : v === 'regale' ? viewShelves() : v === 'wish' ? viewWish() : viewMore());
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v && (b.dataset.view !== 'books' || (b.dataset.filter || '') === (['audio', 'ebook'].includes(S.statusFilter) ? S.statusFilter : ''))));
   main.scrollTop = prevScroll;
