@@ -267,5 +267,6 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 ## v1.37.0
 - **Google-Books-Schlüssel (optional):** In den Optionen neue Karte „🔑 Google-Books-Schlüssel“ mit Anleitung (Google Cloud Console). Der eigene, kostenlose Schlüssel erhöht das Tageslimit; Erkunden, Autorensuche, ISBN-Suche und Cover nutzen ihn automatisch. „Speichern & testen“ zeigt, ob er funktioniert. Der Schlüssel wird nur auf dem Gerät gespeichert (nicht im Code, nicht in Backups).
 
-## v1.38.0
-- Autorensuche: Der Titel in der Trefferliste ist jetzt ein Link („Titel ↗“). Antippen öffnet die Quellseite des Buchs (Google Books bzw. Open Library) im Browser, ohne das Buch auf den Wunschzettel zu setzen. „+ Wunsch“ bleibt daneben. Gilt auch für „Deutsche Ausgabe suchen“.
+## v1.38.1
+- Autorensuche: Der Titel ist wieder normaler Text. Unter jedem Treffer stehen Knöpfe wie im Wunschzettel: Google Books bzw. Open Library, Thalia, Amazon, Goodreads und „+ Wunsch“.
+- Fehlerbehebung „Suche läuft …“ bleibt hängen: Jede Internetanfrage hat jetzt ein Zeitlimit von 10 Sekunden, die Mobilfunk-Rückfrage fällt nach 60 Sekunden von selbst zu, und die Suchknöpfe werden bei Fehlern wieder frei. Gilt für alle Online-Suchen.

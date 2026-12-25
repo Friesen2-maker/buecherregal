@@ -940,10 +940,15 @@ function authorSheet(name) {
     if (S.wishes.some(w => normalizeIsbn(w.isbn) === r.isbn)) { toast('Steht schon auf dem Wunschzettel.'); return; }
     S.wishes.unshift({ ...newWish(), title: r.title, authors: r.authors, isbn: r.isbn, coverUrl: r.coverUrl }); await saveWishes(); e.target.disabled = true; e.target.textContent = '✓'; toast('→ Wunschzettel');
   } }, '+ Wunsch');
-  const rowFor = r => h('div', { class: 'row wrap' },
-    h('div', { style: { flex: '1' } }, h('a', { class: 'srclink', href: r.link || ('https://books.google.com/books?vid=ISBN' + r.isbn), target: '_blank', rel: 'noopener noreferrer' }, h('b', {}, r.title), ' ↗'),
-      h('div', { class: 'small muted' }, [r.lang ? r.lang.toUpperCase() : '', r.year, r.pages ? r.pages + ' S.' : '', 'ISBN ' + r.isbn, owned(r) ? '✓ im Bestand' : sameTitle(r) ? 'gleicher Titel im Bestand (andere Ausgabe)' : ''].filter(Boolean).join(' · '))),
-    owned(r) ? null : wishBtn(r));
+  const rowFor = r => {
+    const L = wishLinks(r), lnk = (t, u) => h('a', { class: 'btn small', href: u, target: '_blank', rel: 'noopener noreferrer' }, t);
+    return h('div', { class: 'col xrow' },
+      h('b', {}, r.title),
+      h('div', { class: 'small muted' }, [r.lang ? r.lang.toUpperCase() : '', r.year, r.pages ? r.pages + ' S.' : '', 'ISBN ' + r.isbn, owned(r) ? '✓ im Bestand' : sameTitle(r) ? 'gleicher Titel im Bestand (andere Ausgabe)' : ''].filter(Boolean).join(' · ')),
+      h('div', { class: 'row wrap' },
+        lnk(r.link && r.link.includes('openlibrary') ? 'Open Library' : 'Google Books', r.link || ('https://books.google.com/books?vid=ISBN' + r.isbn)),
+        lnk('Thalia', L.thalia), lnk('Amazon', L.amazon), lnk('Goodreads', L.goodreads), owned(r) ? null : wishBtn(r)));
+  };
   const langRow = h('div', { class: 'chips' });
   const drawLang = () => setChildren(langRow, ...Object.entries(LANG).map(([k, t]) => chip(t, opt.lang === k, () => { opt.lang = k; S.settings.authLang = k; saveSettings(); drawLang(); })));
   drawLang();
@@ -954,7 +959,8 @@ function authorSheet(name) {
         h('div', { class: 'brow-t' }, h('div', { class: 'brow-title' }, b.title), h('div', { class: 'small muted' }, [b.series ? `${b.series}${b.seriesNo ? ' #' + b.seriesNo : ''}` : '', b.read ? '✓ gelesen' : (b.heard ? '' : 'ungelesen'), b.heard ? '🎧 gehört' : '', stars(b.rating)].filter(Boolean).join(' · ')))),
       h('button', { class: 'btn small', onclick: async ev => {
         ev.target.disabled = true; res.replaceChildren(h('div', { class: 'muted small' }, `Suche deutsche Ausgabe von „${b.title}“ …`));
-        const list = (await searchEditions(b.title, b.authors, 'de')).filter(r => r.isbn !== b.isbn);
+        let list = [];
+        try { list = (await searchEditions(b.title, b.authors, 'de')).filter(r => r.isbn !== b.isbn); } catch { /* Zeitüberschreitung: leere Liste */ }
         res.replaceChildren(h('div', { class: 'muted small' }, `Deutsche Ausgaben von „${b.title}“ (gleicher Titel laut Google Books):`),
           list.length ? list.map(rowFor) : h('div', { class: 'hint' }, 'Nichts gefunden. Übersetzungen haben oft einen anderen Titel – dann hilft die Liste der deutschen Titel dieser Autor:in unten (Sprache „Deutsch“) oder die Shop-Links.'));
         ev.target.disabled = false;
@@ -964,7 +970,8 @@ function authorSheet(name) {
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: opt.showOwned, onchange: e => { opt.showOwned = e.target.checked; S.settings.authShowOwned = opt.showOwned; saveSettings(); } }), ' auch Bücher anzeigen, die ich schon habe'),
     h('button', { class: 'btn primary', onclick: async ev => {
       ev.target.disabled = true; res.replaceChildren(h('div', { class: 'muted small' }, 'Suche läuft …'));
-      const all = await searchAuthor(name, opt.lang);
+      let all;
+      try { all = await searchAuthor(name, opt.lang); } catch (e) { all = Object.assign([], { err: e.message || String(e) }); }
       const list = opt.showOwned ? all : all.filter(r => !owned(r));
       if (!list.length) { res.replaceChildren(h('div', { class: 'hint' }, all.length ? 'Alle gefundenen Bücher sind schon im Bestand (Haken oben setzen, um sie trotzdem zu sehen).' : (all.err ? `Die Buchdatenbanken antworten gerade nicht (${all.err}). Später noch einmal versuchen oder die Shop-Links unten nutzen.` : 'Nichts gefunden. Andere Sprache („Alle“) probieren oder die Shop-Links unten nutzen.'))); ev.target.disabled = false; return; }
       res.replaceChildren(h('div', { class: 'muted small' }, `${list.length} Treffer (${LANG[opt.lang]}) laut ${all.source} – nicht vollständig, evtl. andere Ausgaben:`), ...list.map(rowFor));
@@ -2946,8 +2953,10 @@ async function netGuard() {
   if (S.settings.wifiOnly === false || !onCellular()) return true;
   if (Date.now() < netAsk.until) return netAsk.ok;
   if (!netAsk.pending) {
-    netAsk.pending = confirmDlg('Du bist im Mobilfunknetz. Die App möchte Buchdaten oder Cover aus dem Internet holen (meist unter 1 MB). Jetzt Datenvolumen nutzen?', 'Ja, einmalig', false)
-      .then(ok => { netAsk = { until: Date.now() + (ok ? 10 : 2) * 60 * 1000, ok, pending: null }; if (!ok) toast('Übersprungen – wird im WLAN nachgeholt.'); return ok; });
+    // Rückfrage darf nie ewig offen hängen (sonst blockiert jede weitere Suche)
+    const give = new Promise(r => setTimeout(() => r(false), 60000));
+    netAsk.pending = Promise.race([give, confirmDlg('Du bist im Mobilfunknetz. Die App möchte Buchdaten oder Cover aus dem Internet holen (meist unter 1 MB). Jetzt Datenvolumen nutzen?', 'Ja, einmalig', false)
+    ]).then(ok => { netAsk = { until: Date.now() + (ok ? 10 : 2) * 60 * 1000, ok, pending: null }; if (!ok) toast('Übersprungen – wird im WLAN nachgeholt.'); return ok; });
   }
   return netAsk.pending;
 }

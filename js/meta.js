@@ -22,7 +22,11 @@ async function net(url, opts) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('offline'); // kein Netz (nicht mit Mobilfunk-Sperre verwechseln)
   if (!(await guard())) throw new Error('Internetzugriff nicht erlaubt');
   if (gKey && url.startsWith('https://www.googleapis.com/books/')) url += (url.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(gKey);
-  return fetch(url, opts);
+  // Zeitlimit: hängende Anfragen (z. B. nach Wechsel in den Browser und zurück) dürfen die Suche nicht blockieren
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 10000);
+  try { return await fetch(url, { ...(opts || {}), signal: ctl.signal }); }
+  catch (e) { throw new Error(e && e.name === 'AbortError' ? 'Zeitüberschreitung' : (e.message || String(e))); }
+  finally { clearTimeout(t); }
 }
 
 // "21 x 13,5 x 3 cm" / "8.5 x 5.5 x 1 inches" -> {h,w,t} in cm (nur plausible Werte)
