@@ -2,7 +2,7 @@
 import { VERSION } from './version.js';
 import { h, setChildren, uid, clamp, fmtCm, num, normalizeIsbn, thaliaUrl, amazonUrl, amazonReviewsUrl, avgColor, blobToDataURL, dataURLToBlob, safeUrl, byOrder } from './util.js';
 import { db, putBookInto, photosOfBooks, getFrom, readProfileDb, writeProfileDb, setMetaIn } from './db.js';
-import { toast, toastKeep, sheet, confirmDlg } from './ui.js';
+import { toast, toastKeep, sheet, confirmDlg, popWasSheet } from './ui.js';
 import { lookupIsbn, exploreBooks, isbn13to10, fetchCoverBlob, searchBook, searchAuthor, searchEditions, searchSeries, bestCover, coverChoices, setNetGuard, setGoogleKey, testGoogleKey } from './meta.js';
 import { scanBarcode, scannerSupported } from './scan.js';
 import { readIsbnsFromPhoto } from './ocr.js';
@@ -322,7 +322,7 @@ function goView(view, filter, fromPop) {
   $('#main').scrollTop = 0;
 }
 function goHome() { if (history.state?.br) history.back(); else goView('home'); }
-window.addEventListener('popstate', () => { if (S.settings.view !== 'home') goView('home', null, true); });
+window.addEventListener('popstate', () => { if (popWasSheet()) return; if (S.settings.view !== 'home') goView('home', null, true); });
 // Titelbild nach Tageszeit: Abendbild von 18 bis 6 Uhr (Einstellung homeTheme: auto | day | night)
 function homeIsNight(theme = S.settings.homeTheme || 'auto', hour = new Date().getHours()) {
   if (theme === 'night') return true;

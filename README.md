@@ -303,3 +303,7 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 
 ## v1.42.1
 - Startseite am Handy: Kacheln als Spalte am rechten Rand unter dem Logo (sitzende Person bleibt frei); Titelbild an der unteren Kante ausgerichtet (bei kürzeren Handys wird oben abgeschnitten). Am PC nur Bild unten ausgerichtet, Anordnung unverändert.
+
+## v1.42.2
+- Fehler behoben: Beim Schließen eines Fensters (Buch, Regal usw.) sprang die App zum Titelbild zurück. Jetzt wird nur das Fenster geschlossen; die Seite bleibt, bis man „‹ Startseite" tippt oder die Zurück-Taste nutzt.
+- Neue Titelbilder (Tag/Abend, Hoch-/Querformat) ersetzt.

@@ -13,14 +13,20 @@ export function toast(msg, ms = 2600) {
 const stack = [];
 let ignorePop = 0;
 const marked = () => !!(history.state && history.state.sheet);
+let popConsumed = false;
+// true, wenn der letzte popstate zu einem Fenster (Sheet) gehörte und nicht zur Seitennavigation
+export const popWasSheet = () => popConsumed;
 window.addEventListener('popstate', () => {
+  popConsumed = false;
   if (ignorePop > 0) {
+    popConsumed = true;
     ignorePop--;
     if (stack.length && !marked()) history.pushState({ sheet: true }, '');
     return;
   }
   const top = stack[stack.length - 1];
   if (top) {
+    popConsumed = true;
     top.close(true, true);
     if (stack.length && !marked()) history.pushState({ sheet: true }, '');
   }
