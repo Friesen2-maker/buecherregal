@@ -310,3 +310,7 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 
 ## v1.43.0
 - PC: Auf den Unterseiten (Regal, Bücher, Regale, Wunsch, Optionen usw.) stehen bei Fenstern ab 1600 px Breite links das Handy-Titelbild und rechts dasselbe gespiegelt neben dem Inhalt. Tag/Abend folgt der Einstellung „Titelbild". Auf der Startseite und bei schmaleren Fenstern keine Änderung.
+
+## v1.44.0
+- PC-Seitenwände haben jetzt eigene Bilddateien: `assets/wand-links-tag|abend.jpg` und `assets/wand-rechts-tag|abend.jpg` (rechts ist nicht mehr per CSS gespiegelt, sondern eine eigene Datei). Dadurch kann rechts ein anderes Bild stehen.
+- Feste Dateinamen in `assets/`: Mobil = `titel-hoch-*`, Desktop = `titel-quer-*`, Desktop links = `wand-links-*`, Desktop rechts = `wand-rechts-*` (jeweils `tag` und `abend`). Das Werkzeug `Bilder-Umwandler.html` erzeugt diese Dateien aus beliebigen Bildern.
