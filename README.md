@@ -289,3 +289,6 @@ Neues Feld „Verlag“ im Buch-Dialog (wird beim ISBN-Abruf und bei „Fehlende
 
 ## v1.40.3
 - Kopfzeile (Reiter „Regal“): Logo-Block (C oben mittig, Name darunter) sitzt am linken Rand; die Versionsnummer bleibt rechts.
+
+## v1.40.4
+- Sicherheit (nach automatischer Code-Prüfung): Backup-Wiederherstellung prüft und lädt zuerst alles und löscht erst danach, damit eine kaputte Sicherung keine Daten zerstört. Fremde Links und Cover-Adressen werden nur noch als http(s) akzeptiert (kein `javascript:`). Fotos in Sicherungen müssen echte Bilddaten sein. Backup-Download gibt den Zwischenspeicher wieder frei.

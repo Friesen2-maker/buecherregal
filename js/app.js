@@ -1,6 +1,6 @@
 // Bücherregal – Hauptprogramm: Zustand, Ansichten, Buch-Dialog, Regal-Editor, Sortierung, Backup
 import { VERSION } from './version.js';
-import { h, setChildren, uid, clamp, fmtCm, num, normalizeIsbn, thaliaUrl, amazonUrl, amazonReviewsUrl, avgColor, blobToDataURL, dataURLToBlob, byOrder } from './util.js';
+import { h, setChildren, uid, clamp, fmtCm, num, normalizeIsbn, thaliaUrl, amazonUrl, amazonReviewsUrl, avgColor, blobToDataURL, dataURLToBlob, safeUrl, byOrder } from './util.js';
 import { db, putBookInto, photosOfBooks, getFrom, readProfileDb, writeProfileDb, setMetaIn } from './db.js';
 import { toast, toastKeep, sheet, confirmDlg } from './ui.js';
 import { lookupIsbn, exploreBooks, isbn13to10, fetchCoverBlob, searchBook, searchAuthor, searchEditions, searchSeries, bestCover, coverChoices, setNetGuard, setGoogleKey, testGoogleKey } from './meta.js';
@@ -170,7 +170,7 @@ async function removeAllPhotos(id) {
   }
   await db.delPhotosOfBook(id);
 }
-const coverFallback = b => photoUrl(b.id, 'coverOnline') || b.coverUrl || null;
+const coverFallback = b => photoUrl(b.id, 'coverOnline') || safeUrl(b.coverUrl) || null;
 
 function pickFile(camera) {
   return new Promise(res => {
@@ -1336,7 +1336,7 @@ function bookSheet(draft, isNew, opts = {}) {
     row.append(
       h('a', { class: 'btn', href: draft.isbn ? thaliaUrl(draft.isbn) : 'https://www.thalia.de/suche?sq=' + encodeURIComponent(q), target: '_blank', rel: 'noopener' }, '📖 Leseprobe bei Thalia'),
       h('a', { class: 'btn', href: draft.isbn ? amazonUrl(draft.isbn) : 'https://www.amazon.de/s?k=' + encodeURIComponent(q), target: '_blank', rel: 'noopener' }, '📖 Leseprobe bei Amazon'));
-    if (draft.previewLink) row.append(h('a', { class: 'btn', href: draft.previewLink, target: '_blank', rel: 'noopener' }, 'Google Books'));
+    if (safeUrl(draft.previewLink)) row.append(h('a', { class: 'btn', href: safeUrl(draft.previewLink), target: '_blank', rel: 'noopener' }, 'Google Books'));
     return h('div', {}, row, h('div', { class: 'muted small' }, 'Öffnet die Seite zum Buch – dort die Leseprobe antippen (Thalia und Amazon erlauben kein Einbetten).'));
   }
 
@@ -2113,7 +2113,7 @@ function wishEdit(w, isNew, autoLookup) {
     const photo = photoUrl(d.id, 'wish');
     setChildren(body,
       dup ? h('div', { class: 'banner' }, h('span', {}, `Achtung: „${dup.title}“ steht schon in deiner Sammlung.`)) : null,
-      photo ? h('img', { class: 'wish-photo', src: photo }) : (d.coverUrl ? h('img', { class: 'wish-photo', src: d.coverUrl }) : null),
+      photo ? h('img', { class: 'wish-photo', src: photo }) : (safeUrl(d.coverUrl) ? h('img', { class: 'wish-photo', src: safeUrl(d.coverUrl) }) : null),
       field('Titel', inp('title', 'Titel')),
       field('Autor:in', inp('authors', 'Vorname Nachname')),
       field('ISBN', h('div', { class: 'row' }, inp('isbn', 'ISBN (optional)', { inputmode: 'numeric' }), h('button', { class: 'btn', onclick: lookup }, 'Suchen'))),
@@ -2171,7 +2171,7 @@ function viewWish() {
   if (!S.wishes.length) root.append(h('div', { class: 'hint' }, 'Der Wunschzettel ist leer. Tippe auf „+“ und scanne oder fotografiere die ISBN oder tippe den Titel ein.'));
   S.wishes.forEach(w => {
     const links = wishLinks(w);
-    const img = photoUrl(w.id, 'wish') || w.coverUrl;
+    const img = photoUrl(w.id, 'wish') || safeUrl(w.coverUrl);
     root.append(h('div', { class: 'card wish', onclick: () => wishEdit(w, false, false) },
       img ? h('img', { class: 'wish-thumb', src: img, alt: '' }) : h('div', { class: 'wish-thumb ph' }, '📖'),
       h('div', { class: 'wish-main' },
@@ -2334,10 +2334,12 @@ async function exportBackup(share = false) {
     try { await navigator.share({ files: [file], title: 'CLYDS Bücherregal Backup' }); shared = true; } catch (e) { if (e.name === 'AbortError') return; }
   }
   if (!shared) {
-    const a = h('a', { href: URL.createObjectURL(blob), download: file.name });
+    const burl = URL.createObjectURL(blob);
+    const a = h('a', { href: burl, download: file.name });
     document.body.append(a);
     a.click();
     a.remove();
+    setTimeout(() => URL.revokeObjectURL(burl), 10000);
   }
   S.settings.lastBackup = Date.now();
   await saveSettings();
@@ -2375,6 +2377,7 @@ function openRestoreAll(j) {
       if (!sel.length && !tpl) { toast('Nichts ausgewählt.'); return; }
       if (sel.length && !(await confirmDlg(`${sel.length} Profil(e) ersetzen? Die bisherigen Daten dieser Profile gehen verloren.`, 'Ersetzen', true))) return;
       try {
+        for (const x of sel) vetBackup(x.p.books, x.p.shelves, x.p.wishes);
         for (const x of sel) {
           const target = x.hit || (() => { const id = addProfile(x.p.name); return profiles().find(q => q.id === id); })();
           const photos = [];
@@ -2391,14 +2394,22 @@ function openRestoreAll(j) {
   ] });
 }
 
+// Sicherung prüfen und Fremd-URLs entschärfen, BEVOR etwas gelöscht wird
+function vetBackup(books, shelves, wishes) {
+  const ok = o => o && typeof o === 'object' && typeof o.id === 'string' && o.id;
+  if (!books.every(ok) || !shelves.every(ok)) throw new Error('Die Sicherung ist beschädigt (Einträge ohne Kennung).');
+  books.forEach(b => { b.coverUrl = safeUrl(b.coverUrl); b.previewLink = safeUrl(b.previewLink); });
+  (Array.isArray(wishes) ? wishes : []).forEach(w => { if (w && typeof w === 'object') w.coverUrl = safeUrl(w.coverUrl); });
+}
 async function importBackupText(text) {
   const j = JSON.parse(text);
   if (j.app !== 'buecherregal' || !Array.isArray(j.books) || !Array.isArray(j.shelves)) throw new Error('Das ist keine Bücherregal-Sicherung.');
+  vetBackup(j.books, j.shelves, j.wishes);
+  const photos = [];
+  for (const p of j.photos || []) photos.push({ key: p.key, bookId: p.bookId, side: p.side, w: p.w, h: p.h, blob: await dataURLToBlob(p.data) });
   await Promise.all(['books', 'shelves', 'photos'].map(s => db.clear(s)));
   await db.putMany('shelves', j.shelves);
   await db.putMany('books', j.books);
-  const photos = [];
-  for (const p of j.photos || []) photos.push({ key: p.key, bookId: p.bookId, side: p.side, w: p.w, h: p.h, blob: await dataURLToBlob(p.data) });
   await db.putMany('photos', photos);
   S.urls.forEach(u => URL.revokeObjectURL(u));
   S.urls.clear();

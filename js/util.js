@@ -138,6 +138,7 @@ export function blobToDataURL(blob) {
   });
 }
 export async function dataURLToBlob(url) {
+  if (typeof url !== 'string' || !/^data:image\//.test(url)) throw new Error('Ungültiges Foto in der Sicherung.');
   const r = await fetch(url);
   return r.blob();
 }
@@ -150,4 +151,9 @@ for (const m of ['append', 'prepend', 'replaceChildren']) {
     const orig = P[m];
     P[m] = function (...a) { return orig.apply(this, a.filter(x => x != null && x !== false)); };
   }
+}
+
+// Nur http(s)-Adressen zulassen (blockt javascript:, data: u. a. aus Fremddaten); sonst leer
+export function safeUrl(u) {
+  try { const x = new URL(String(u || '')); return (x.protocol === 'https:' || x.protocol === 'http:') ? x.href : ''; } catch { return ''; }
 }
